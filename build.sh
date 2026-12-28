@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+APP_NAME="LegionToolkit"
+BUILD_DIR="$ROOT/build"
+APP_BUNDLE="$BUILD_DIR/$APP_NAME.app"
+INSTALL_PATH="/Applications/$APP_NAME.app"
+ICON_PATH="$ROOT/Resources/AppIcon.icns"
+VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$ROOT/Resources/Info.plist" 2>/dev/null || echo "1.0.0")"
+
+ARCH="universal"
+MIN_MACOS="14.0"
+DO_INSTALL=0
+DO_ZIP=0
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --arch)
+            ARCH="${2:-universal}"
+            shift 2
+            ;;
+        --min-macos)
+            MIN_MACOS="${2:-14.0}"
+            shift 2
+            ;;
+        --install)
+            DO_INSTALL=1
+            shift
+            ;;
+        --zip)
+            DO_ZIP=1
+            shift
+            ;;
+        *)
+            echo "Unknown option: $1" >&2
+            echo "Usage: $0 [--arch universal|x86_64|arm64] [--min-macos 14.0] [--install] [--zip]" >&2
+            exit 1
+            ;;
+    esac
+done
+
+case "$ARCH" in
+    universal) ARCHES=(x86_64 arm64) ;;
+    x86_64)    ARCHES=(x86_64) ;;
+    arm64)     ARCHES=(arm64) ;;
+    *)
+        echo "Invalid --arch '$ARCH'. Use universal, x86_64, or arm64." >&2
+        exit 1
+        ;;
+esac
+
+# Ensure icon exists
+if [[ ! -f "$ICON_PATH" ]]; then
+    echo "[build] Generating AppIcon.icns..."
+    swift "$ROOT/scripts/generate_icon.swift" "$ICON_PATH"
+fi
+
+rm -rf "$BUILD_DIR"
+mkdir -p "$BUILD_DIR/slices" "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
+
+# Gather Swift sources
+SWIFT_FILES=()
+while IFS= read -r -d '' f; do
+    SWIFT_FILES+=("$f")
+done < <(find "$ROOT/Sources" -name '*.swift' -print0 | sort -z)
+
+FRAMEWORKS=(
+    -framework SwiftUI
+    -framework AppKit
+    -framework Combine
+    -framework Foundation
+    -framework IOKit
+    -framework CoreGraphics
+    -framework Metal
+    -framework ApplicationServices
+    -framework UniformTypeIdentifiers
+)
+
+SLICE_BINS=()
+for a in "${ARCHES[@]}"; do
+    TARGET="${a}-apple-macosx${MIN_MACOS}"
+    OUT_BIN="$BUILD_DIR/slices/${APP_NAME}-${a}"
+    echo "[build] Compiling ${#SWIFT_FILES[@]} Swift files (release, ${TARGET})..."
+    swiftc -O -parse-as-library -whole-module-optimization \
+        -target "$TARGET" \
+        -swift-version 5 \
+        "${FRAMEWORKS[@]}" \
+        "${SWIFT_FILES[@]}" \
+        -o "$OUT_BIN"
+    SLICE_BINS+=("$OUT_BIN")
+done
+
+FINAL_BIN="$APP_BUNDLE/Contents/MacOS/$APP_NAME"
+if [[ "${#SLICE_BINS[@]}" -gt 1 ]]; then
+    echo "[build] Merging Universal binary (${ARCHES[*]}) with lipo..."
+    lipo -create "${SLICE_BINS[@]}" -output "$FINAL_BIN"
+else
+    cp "${SLICE_BINS[0]}" "$FINAL_BIN"
+fi
+chmod +x "$FINAL_BIN"
+
+# Copy metadata & icon
+cp "$ROOT/Resources/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
+cp "$ICON_PATH" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
+printf "APPL????" > "$APP_BUNDLE/Contents/PkgInfo"
+
+# Ad-hoc codesign & verify
+echo "[build] Signing $APP_BUNDLE..."
+codesign --force --deep --sign - "$APP_BUNDLE"
+codesign --verify --deep --strict "$APP_BUNDLE"
+echo "[build] Binary architectures:"
+lipo -info "$FINAL_BIN"
+
+# Build optional universal zenpm-ctl helper when packaging release zip
+if [[ "$DO_ZIP" -eq 1 ]]; then
+    CLANG_ARCH_FLAGS=()
+    for a in "${ARCHES[@]}"; do
+        CLANG_ARCH_FLAGS+=(-arch "$a")
+    done
+    if [[ -f "$ROOT/scripts/zenpm_ctl.c" ]]; then
+        echo "[build] Compiling zenpm-ctl (${ARCHES[*]}, macOS ${MIN_MACOS}+)..."
+        clang -O2 -Wall "${CLANG_ARCH_FLAGS[@]}" -mmacosx-version-min="$MIN_MACOS" \
+            "$ROOT/scripts/zenpm_ctl.c" \
+            -framework IOKit -framework CoreFoundation \
+            -o "$BUILD_DIR/zenpm-ctl"
+        codesign --force --sign - "$BUILD_DIR/zenpm-ctl"
+        lipo -info "$BUILD_DIR/zenpm-ctl"
+    fi
+
+    ARCH_TAG="Universal"
+    if [[ "$ARCH" != "universal" ]]; then
+        ARCH_TAG="$ARCH"
+    fi
+    ZIP_NAME="${APP_NAME}-v${VERSION}-macOS-${ARCH_TAG}.zip"
+    STAGE_DIR="$BUILD_DIR/release-stage"
+    mkdir -p "$STAGE_DIR"
+    ditto "$APP_BUNDLE" "$STAGE_DIR/$APP_NAME.app"
+    [[ -f "$BUILD_DIR/zenpm-ctl" ]] && cp "$BUILD_DIR/zenpm-ctl" "$STAGE_DIR/zenpm-ctl"
+    cp "$ROOT/README.md" "$STAGE_DIR/README.md" 2>/dev/null || true
+    cp "$ROOT/LICENSE" "$STAGE_DIR/LICENSE" 2>/dev/null || true
+
+    echo "[build] Packaging $BUILD_DIR/$ZIP_NAME..."
+    (cd "$STAGE_DIR" && ditto -c -k --sequesterRsrc . "$BUILD_DIR/$ZIP_NAME")
+    (cd "$BUILD_DIR" && shasum -a 256 "$ZIP_NAME" > "${ZIP_NAME}.sha256")
+    cat "$BUILD_DIR/${ZIP_NAME}.sha256"
+fi
+
+if [[ "$DO_INSTALL" -eq 1 ]]; then
+    echo "[build] Installing to $INSTALL_PATH..."
+    pkill -x "$APP_NAME" 2>/dev/null || true
+    sleep 0.4
+    rm -rf "$INSTALL_PATH"
+    ditto "$APP_BUNDLE" "$INSTALL_PATH"
+    codesign --force --deep --sign - "$INSTALL_PATH"
+    codesign --verify --deep --strict "$INSTALL_PATH"
+    echo "[build] Installed: $INSTALL_PATH"
+fi
+
+echo "[build] Done!"
