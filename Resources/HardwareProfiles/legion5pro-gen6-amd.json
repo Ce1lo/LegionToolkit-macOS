@@ -1,0 +1,21 @@
+{
+  "id": "legion5pro-gen6-amd",
+  "name": "Lenovo Legion 5 Pro 16ACH6H",
+  "generation": "Gen 6",
+  "cpuPlatform": "amd",
+  "machineTypes": [
+    "82JQ"
+  ],
+  "biosFamilies": [
+    "GKCN"
+  ],
+  "iteKeyboardPIDs": [
+    "0xC965"
+  ],
+  "supportsCustomMode": true,
+  "defaultSustainedMin": 15,
+  "defaultSustainedMax": 80,
+  "defaultBoostMin": 25,
+  "defaultBoostMax": 95,
+  "notes": "Standard Gen 6 AMD Legion 5 Pro."
+}

@@ -1,0 +1,25 @@
+{
+  "id": "legion5-gen6-amd",
+  "name": "Lenovo Legion 5 15ACH6/H · 17ACH6/H",
+  "generation": "Gen 6",
+  "cpuPlatform": "amd",
+  "machineTypes": [
+    "82JU",
+    "82NW",
+    "82K0",
+    "82JY"
+  ],
+  "biosFamilies": [
+    "GKCN"
+  ],
+  "iteKeyboardPIDs": [
+    "0xC963",
+    "0xC965"
+  ],
+  "supportsCustomMode": true,
+  "defaultSustainedMin": 15,
+  "defaultSustainedMax": 75,
+  "defaultBoostMin": 25,
+  "defaultBoostMax": 90,
+  "notes": "Standard Gen 6 AMD Cezanne Legion 5 series."
+}

@@ -100,9 +100,12 @@ else
 fi
 chmod +x "$FINAL_BIN"
 
-# Copy metadata & icon
+# Copy metadata, icon & hardware profiles
 cp "$ROOT/Resources/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
 cp "$ICON_PATH" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
+if [[ -d "$ROOT/Resources/HardwareProfiles" ]]; then
+    cp -R "$ROOT/Resources/HardwareProfiles" "$APP_BUNDLE/Contents/Resources/HardwareProfiles"
+fi
 printf "APPL????" > "$APP_BUNDLE/Contents/PkgInfo"
 
 # Ad-hoc codesign & verify

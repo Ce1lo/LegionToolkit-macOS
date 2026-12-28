@@ -9,7 +9,7 @@
 ![SwiftUI](https://img.shields.io/badge/UI-Native%20SwiftUI-F05138?logo=swift&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-10B981)
 
-Ứng dụng thanh menu & bảng điều khiển macOS gốc (SwiftUI) dành cho laptop **Lenovo Legion** chạy macOS (Hackintosh), hoạt động cùng [`ReYogaSMC`](https://github.com/Ce1lo/ReYogaSMC) (`IdeaVPC`) và tùy chọn `AMDZenPM`.
+Ứng dụng thanh menu & bảng điều khiển macOS gốc (SwiftUI) dành cho laptop **Lenovo Legion** chạy macOS (Hackintosh) — phát triển theo hướng **Lenovo Legion Toolkit (LLT)** với hệ thống profile phần cứng JSON mở cho cộng đồng đóng góp, hỗ trợ cả [`ReYogaSMC`](https://github.com/Ce1lo/ReYogaSMC) lẫn `YogaSMC` gốc (`IdeaVPC`).
 
 <p align="center">
   <img src="docs/menubar-popover.png" alt="Legion Toolkit Menu Bar Popover" width="380" />
@@ -42,9 +42,31 @@
 
 ---
 
+## Các dòng máy hỗ trợ & Tương thích kext
+
+Danh sách profile nằm trong [`Resources/HardwareProfiles/`](Resources/HardwareProfiles/) và được tự động nạp khi khởi chạy (các dòng Legion / IdeaPad khác sẽ tự fallback về `generic-legion.json`):
+
+| Thế hệ | Dòng máy (Machine Type) | BIOS Family | Trạng thái |
+| :--- | :--- | :--- | :--- |
+| **Gen 7 (AMD)** | Legion 5 `15ARH7/H` (`82RD`, `82RE`) | `JUCN`, `K9CN` | ✅ Đã test thực tế (`82RD`) |
+| **Gen 5–6 (AMD/Intel)** | `15ARH05/H`, `15IMH05/H`, `15/17ACH6/H`, `16ACH6H`, `16ACHg6` | `EUCN`, `FSCN`, `EFCN`, `GKCN` | Profile cộng đồng |
+| **Gen 7 (Intel/AMD)** | Legion 5 Pro `16IAH7H` (`82RF`), Legion 7 `16ARHA7` (`82UH`) | `J2CN`, `K9CN` | Profile cộng đồng |
+| **Gen 8 (AMD/Intel)** | Legion Pro 5 `16ARX8`/`16IRX8`, Pro 7 `16IRX8H` | `LPCN`, `KWCN` | Profile cộng đồng |
+| **Gen 9 (Intel)** | Legion Pro 5 `16IRX9`, Pro 7 `16IRX9H` | `N0CN`, `N2CN` | Profile cộng đồng |
+| **Dòng Legion khác** | Fallback `IdeaVPC` chung (`generic-legion.json`) | Mọi BIOS | Tự động nhận diện |
+
+| Kext Backend | Giao thức | Mức hỗ trợ |
+| :--- | :--- | :--- |
+| **`ReYogaSMC`** (khuyên dùng) | `ControlRequest` + `LastControlResult` (`v1+`) | Đầy đủ (Mode, Custom `0xFF`, PL1/PL2/GPU TGP, Fan Curve, Telemetry) |
+| **`YogaSMC` gốc** | Fallback ghi trực tiếp `IORegistryEntrySetCFProperty` | Các điều khiển chính (Fan Mode, Giữ pin, Sạc nhanh, USB, Fn/Touchpad/WinKey Lock) |
+
+> Đang dùng dòng Legion khác? Bạn có thể đóng góp profile mới cực dễ tại [**CONTRIBUTING.md**](CONTRIBUTING.md) hoặc mở [Issue New Model Support](https://github.com/Ce1lo/LegionToolkit-macOS/issues/new/choose)!
+
+---
+
 ## Tải về & Cài đặt
 
-1. Tải `LegionToolkit-v1.0.0-macOS-Universal.zip` từ mục [**Releases**](https://github.com/Ce1lo/LegionToolkit-macOS/releases).
+1. Tải `LegionToolkit-v1.1.0-macOS-Universal.zip` từ mục [**Releases**](https://github.com/Ce1lo/LegionToolkit-macOS/releases).
 2. Giải nén và kéo `LegionToolkit.app` vào `/Applications/`.
 3. Do ứng dụng được ký ad-hoc, xóa cờ quarantine của macOS một lần trước khi mở:
    ```bash

@@ -1,0 +1,46 @@
+name: New Legion Model Support
+description: Submit hardware info or request a JSON profile for a Lenovo Legion laptop
+title: "[Model] "
+labels: ["new-model"]
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Laptop Model & Machine Type
+      placeholder: "e.g. Lenovo Legion 5 Pro 16ACH6H (82JQ)"
+    validations:
+      required: true
+  - type: input
+    id: specs
+    attributes:
+      label: CPU / GPU / BIOS Family / macOS Version
+      placeholder: "e.g. Ryzen 7 5800H / RTX 3070 / GKCN65WW / macOS Sequoia 15.x"
+    validations:
+      required: true
+  - type: dropdown
+    id: kext
+    attributes:
+      label: Loaded IdeaVPC Kext
+      options:
+        - ReYogaSMC
+        - Upstream YogaSMC
+        - Both / Testing
+    validations:
+      required: true
+  - type: textarea
+    id: ideavpc
+    attributes:
+      label: IdeaVPC IORegistry Properties
+      description: Paste output of `ioreg -r -c IdeaVPC -l` (remove any serials).
+      render: text
+  - type: textarea
+    id: hid
+    attributes:
+      label: ITE Keyboard HID VID:PID (optional)
+      description: Paste output of `ioreg -r -c IOHIDDevice -l | grep -B 4 -A 16 -i "048d\|ITE"`
+      render: text
+  - type: textarea
+    id: notes
+    attributes:
+      label: Working / Missing Features
+      placeholder: "Quiet/Balanced/Performance, Custom 0xFF, Conservation Mode, FnLock, OverDrive, RGB..."

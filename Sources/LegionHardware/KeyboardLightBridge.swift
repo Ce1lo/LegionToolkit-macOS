@@ -12,9 +12,9 @@ import IOKit.hid
 /// - NEVER opens or seizes `UsagePage 1 / Usage 6` (built-in keyboard input).
 public final class KeyboardLightBridge: @unchecked Sendable {
     public static let targetVendorID = 0x048D
-    public static let supportedProductIDs: Set<Int> = [
-        0xC102, 0xC955, 0xC963, 0xC965, 0xC975, 0xC985, 0xC995
-    ]
+    public static var supportedProductIDs: Set<Int> {
+        HardwareProfileCatalog.shared.allSupportedITEProductIDs
+    }
     public static let preferredUsagePage = 0xFF89
     public static let preferredUsage = 0x10
     public static let featureReportID: Int = 0x5A

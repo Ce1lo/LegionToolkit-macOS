@@ -1,0 +1,30 @@
+name: Bug Report
+description: Report a bug or crash in Legion Toolkit for macOS
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Legion Model & macOS Version
+      placeholder: "e.g. Legion 5 15ARH7H (82RD) / macOS 26.x"
+    validations:
+      required: true
+  - type: input
+    id: kext
+    attributes:
+      label: Kext Version (ReYogaSMC / YogaSMC / AMDZenPM)
+      placeholder: "e.g. ReYogaSMC v2.2.1"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce & Expected vs Actual Behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / IORegistry Output (optional)
+      render: text

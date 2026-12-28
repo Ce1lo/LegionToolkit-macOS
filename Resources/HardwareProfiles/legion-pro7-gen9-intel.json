@@ -1,0 +1,21 @@
+{
+  "id": "legion-pro7-gen9-intel",
+  "name": "Lenovo Legion Pro 7 16IRX9H",
+  "generation": "Gen 9",
+  "cpuPlatform": "intel",
+  "machineTypes": [
+    "83DE"
+  ],
+  "biosFamilies": [
+    "N2CN"
+  ],
+  "iteKeyboardPIDs": [
+    "0xC995"
+  ],
+  "supportsCustomMode": true,
+  "defaultSustainedMin": 25,
+  "defaultSustainedMax": 135,
+  "defaultBoostMin": 45,
+  "defaultBoostMax": 175,
+  "notes": "Community profile for Gen 9 Intel flagship."
+}

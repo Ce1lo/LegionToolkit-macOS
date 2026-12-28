@@ -1,0 +1,21 @@
+{
+  "id": "legion-pro5-gen8-amd",
+  "name": "Lenovo Legion Pro 5 16ARX8",
+  "generation": "Gen 8",
+  "cpuPlatform": "amd",
+  "machineTypes": [
+    "82WM"
+  ],
+  "biosFamilies": [
+    "LPCN"
+  ],
+  "iteKeyboardPIDs": [
+    "0xC985"
+  ],
+  "supportsCustomMode": true,
+  "defaultSustainedMin": 20,
+  "defaultSustainedMax": 105,
+  "defaultBoostMin": 35,
+  "defaultBoostMax": 140,
+  "notes": "Community profile for Gen 8 AMD Dragon Range."
+}

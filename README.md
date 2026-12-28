@@ -9,7 +9,7 @@
 ![SwiftUI](https://img.shields.io/badge/UI-Native%20SwiftUI-F05138?logo=swift&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-10B981)
 
-Native macOS menu bar & dashboard utility for **Lenovo Legion** laptops running macOS (Hackintosh), powered by [`ReYogaSMC`](https://github.com/Ce1lo/ReYogaSMC) (`IdeaVPC`) and optional `AMDZenPM`.
+Native macOS menu bar & dashboard utility for **Lenovo Legion** laptops running macOS (Hackintosh) — built in the spirit of **Lenovo Legion Toolkit (LLT)** with community-extensible JSON hardware profiles and support for both [`ReYogaSMC`](https://github.com/Ce1lo/ReYogaSMC) and upstream `YogaSMC` (`IdeaVPC`).
 
 <p align="center">
   <img src="docs/menubar-popover.png" alt="Legion Toolkit Menu Bar Popover" width="380" />
@@ -42,9 +42,31 @@ Native macOS menu bar & dashboard utility for **Lenovo Legion** laptops running 
 
 ---
 
+## Supported Models & Kext Compatibility
+
+Profiles live under [`Resources/HardwareProfiles/`](Resources/HardwareProfiles/) and load automatically at launch (unknown Legion / IdeaPad models fall back cleanly to `generic-legion.json`):
+
+| Generation | Models (Machine Types) | BIOS Family | Status |
+| :--- | :--- | :--- | :--- |
+| **Gen 7 (AMD)** | Legion 5 `15ARH7/H` (`82RD`, `82RE`) | `JUCN`, `K9CN` | ✅ Verified live (`82RD`) |
+| **Gen 5–6 (AMD/Intel)** | `15ARH05/H`, `15IMH05/H`, `15/17ACH6/H`, `16ACH6H`, `16ACHg6` | `EUCN`, `FSCN`, `EFCN`, `GKCN` | Community profile |
+| **Gen 7 (Intel/AMD)** | Legion 5 Pro `16IAH7H` (`82RF`), Legion 7 `16ARHA7` (`82UH`) | `J2CN`, `K9CN` | Community profile |
+| **Gen 8 (AMD/Intel)** | Legion Pro 5 `16ARX8`/`16IRX8`, Pro 7 `16IRX8H` | `LPCN`, `KWCN` | Community profile |
+| **Gen 9 (Intel)** | Legion Pro 5 `16IRX9`, Pro 7 `16IRX9H` | `N0CN`, `N2CN` | Community profile |
+| **Any other Legion** | Generic `IdeaVPC` fallback (`generic-legion.json`) | Any | Auto-detected |
+
+| Kext Backend | Protocol | Support |
+| :--- | :--- | :--- |
+| **`ReYogaSMC`** (recommended) | `ControlRequest` + `LastControlResult` (`v1+`) | Full (Modes, Custom `0xFF`, PL1/PL2/GPU TGP, Fan Curve, Telemetry) |
+| **Upstream `YogaSMC`** | Direct `IORegistryEntrySetCFProperty` fallback | Core controls (Fan Mode, Conservation, Rapid Charge, USB, Fn/Touchpad/WinKey Lock) |
+
+> Own a different Legion model? Help expand the catalog — see [**CONTRIBUTING.md**](CONTRIBUTING.md) or submit a [New Model Support issue](https://github.com/Ce1lo/LegionToolkit-macOS/issues/new/choose)!
+
+---
+
 ## Download & Install
 
-1. Grab `LegionToolkit-v1.0.0-macOS-Universal.zip` from [**Releases**](https://github.com/Ce1lo/LegionToolkit-macOS/releases).
+1. Grab `LegionToolkit-v1.1.0-macOS-Universal.zip` from [**Releases**](https://github.com/Ce1lo/LegionToolkit-macOS/releases).
 2. Unzip and move `LegionToolkit.app` to `/Applications/`.
 3. Because the release is ad-hoc signed, clear the macOS quarantine attribute once:
    ```bash

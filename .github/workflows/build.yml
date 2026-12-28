@@ -1,0 +1,34 @@
+name: Build Universal macOS App
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Universal binary & package zip
+        run: |
+          chmod +x build.sh
+          ./build.sh --arch universal --zip
+
+      - name: Verify Universal bundle & HardwareProfiles
+        run: |
+          lipo -info build/LegionToolkit.app/Contents/MacOS/LegionToolkit
+          codesign --verify --deep --strict build/LegionToolkit.app
+          ls -la build/LegionToolkit.app/Contents/Resources/HardwareProfiles/
+
+      - name: Upload Universal Release Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LegionToolkit-macOS-Universal
+          path: |
+            build/LegionToolkit-v*-macOS-Universal.zip
+            build/LegionToolkit-v*-macOS-Universal.zip.sha256

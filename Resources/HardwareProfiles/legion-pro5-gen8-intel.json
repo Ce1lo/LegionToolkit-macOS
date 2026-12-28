@@ -1,0 +1,21 @@
+{
+  "id": "legion-pro5-gen8-intel",
+  "name": "Lenovo Legion Pro 5 16IRX8",
+  "generation": "Gen 8",
+  "cpuPlatform": "intel",
+  "machineTypes": [
+    "82WK"
+  ],
+  "biosFamilies": [
+    "KWCN"
+  ],
+  "iteKeyboardPIDs": [
+    "0xC985"
+  ],
+  "supportsCustomMode": true,
+  "defaultSustainedMin": 20,
+  "defaultSustainedMax": 115,
+  "defaultBoostMin": 35,
+  "defaultBoostMax": 155,
+  "notes": "Community profile for Gen 8 Intel Raptor Lake."
+}

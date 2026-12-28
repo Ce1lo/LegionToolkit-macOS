@@ -1,10 +1,11 @@
 import Foundation
 import IOKit
 
-/// Communicates with ReYogaSMC v2.2.1's `IdeaVPC` kernel driver using its exact
-/// `ControlRequest` + `LastControlResult` IORegistry property protocol.
+/// Communicates with `ReYogaSMC` (preferred) or upstream `YogaSMC` `IdeaVPC` kernel driver.
+/// - `ReYogaSMC` (`ForkName == "ReYogaSMC"` or `ControlProtocolVersion >= 1`): uses `ControlRequest` + `LastControlResult`.
+/// - Upstream `YogaSMC` (`ControlProtocolVersion == 0`): falls back to direct `IORegistryEntrySetCFProperty`.
 public final class IdeaVPCBridge: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "com.local.legiontoolkit.ideavpc", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "io.github.ce1lo.legiontoolkit.ideavpc", qos: .userInitiated)
     private var requestCounter: UInt64 = 0
 
     public init() {}
@@ -16,14 +17,20 @@ public final class IdeaVPCBridge: @unchecked Sendable {
         guard kr == kIOReturnSuccess else { return 0 }
         defer { IOObjectRelease(iterator) }
 
+        var fallback: io_service_t = 0
         while case let service = IOIteratorNext(iterator), service != 0 {
             if let fork = IORegistryEntryCreateCFProperty(service, "ForkName" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String,
                fork == "ReYogaSMC" {
+                if fallback != 0 { IOObjectRelease(fallback) }
                 return service
             }
-            IOObjectRelease(service)
+            if fallback == 0 {
+                fallback = service
+            } else {
+                IOObjectRelease(service)
+            }
         }
-        return 0
+        return fallback
     }
 
     private func readProperties(of service: io_service_t) -> [String: Any]? {
@@ -54,7 +61,7 @@ public final class IdeaVPCBridge: @unchecked Sendable {
             guard service != 0 else {
                 return IdeaVPCSnapshot(
                     connected: false,
-                    lastError: "Không tìm thấy driver ReYogaSMC (IdeaVPC)."
+                    lastError: "Không tìm thấy driver ReYogaSMC / YogaSMC (IdeaVPC)."
                 )
             }
             defer { IOObjectRelease(service) }
@@ -71,19 +78,24 @@ public final class IdeaVPCBridge: @unchecked Sendable {
     }
 
     private func parseSnapshot(from props: [String: Any]) -> IdeaVPCSnapshot {
-        let driverVersion = props["VersionInfo"] as? String ?? "unknown"
+        let isReYogaSMC = (props["ForkName"] as? String) == "ReYogaSMC" || (intValue(props, "ControlProtocolVersion") ?? 0) >= 1
+        let driverVersion = props["VersionInfo"] as? String ?? (isReYogaSMC ? "ReYogaSMC" : "YogaSMC")
         let protocolVersion = intValue(props, "ControlProtocolVersion") ?? 0
-        let telemetrySource = props["TelemetrySource"] as? String ?? ""
+        let telemetrySource = props["TelemetrySource"] as? String ?? (isReYogaSMC ? "ReYogaSMC" : "YogaSMC")
 
         let machineType = (props["FirmwareMachineType"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         let biosFamily = (props["FirmwareBIOSFamily"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let matched = HardwareProfileCatalog.shared.match(machineType: machineType, biosFamily: biosFamily)
         let profile: String
-        if let machineType, let biosFamily {
+        if matched.id != "generic-legion" {
+            let tag = [machineType, biosFamily].compactMap { $0 }.joined(separator: " · ")
+            profile = tag.isEmpty ? matched.name : "\(matched.name) (\(tag))"
+        } else if let machineType, let biosFamily {
             profile = "\(machineType) · \(biosFamily)"
         } else if let machineType {
             profile = machineType
         } else {
-            profile = "Lenovo Legion"
+            profile = matched.name
         }
 
         var features: [String: FeatureCapability] = [:]
@@ -94,10 +106,30 @@ public final class IdeaVPCBridge: @unchecked Sendable {
                 let reason = value["Reason"] as? String ?? ""
                 features[key] = FeatureCapability(available: available, backend: backend, reason: reason)
             }
+        } else {
+            // Upstream YogaSMC fallback: infer available controls directly from published IORegistry keys.
+            let backend = "YogaSMC"
+            let inferredKeys: [(feature: String, propKeys: [String])] = [
+                ("SmartFanMode", ["SmartFanMode", "ThermalMode"]),
+                ("ConservationMode", ["ConservationMode"]),
+                ("RapidChargeMode", ["RapidChargeMode"]),
+                ("AlwaysOnUSBState", ["AlwaysOnUSBState", "AlwaysOnUSBMode"]),
+                ("FnlockMode", ["FnlockMode"]),
+                ("DisplayOverDrive", ["DisplayOverDrive"]),
+                ("WinKeyLock", ["WinKeyLock"]),
+                ("TouchpadLock", ["TouchpadLock"]),
+                ("CPUSustainedPower", ["CPUSustainedPower"]),
+                ("CPUBoostPower", ["CPUBoostPower"])
+            ]
+            for item in inferredKeys {
+                if item.propKeys.contains(where: { props[$0] != nil }) {
+                    features[item.feature] = FeatureCapability(available: true, backend: backend)
+                }
+            }
         }
 
-        var sustainedRange = PowerLimitRange(min: 15, max: 85, step: 1)
-        var boostRange = PowerLimitRange(min: 30, max: 95, step: 1)
+        var sustainedRange = matched.defaultSustainedRange
+        var boostRange = matched.defaultBoostRange
         var extendedValues: [String: Int] = [:]
         var extendedRanges: [String: PowerLimitRange] = [:]
         let extendedKeys = [
@@ -145,8 +177,8 @@ public final class IdeaVPCBridge: @unchecked Sendable {
         let rawUSB = intValue(props, "AlwaysOnUSBState") ?? (boolValue(props, "AlwaysOnUSBMode") ? 1 : 0)
         let usbState = AlwaysOnUSBState(rawValue: rawUSB) ?? .off
 
-        let smartFan = intValue(props, "SmartFanMode").flatMap(SmartFanMode.init(rawValue:))
-        let customModeSupported = boolValue(props, "CustomModeSupported") || boolValue(props, "CustomThermalModeSupported")
+        let smartFan = (intValue(props, "SmartFanMode") ?? intValue(props, "ThermalMode")).flatMap(SmartFanMode.init(rawValue:))
+        let customModeSupported = boolValue(props, "CustomModeSupported") || boolValue(props, "CustomThermalModeSupported") || (isReYogaSMC ? false : matched.supportsCustomMode)
         let fanFullSpeed = boolValue(props, "FanFullSpeed")
         let fanCurve: [Int]
         if let rawCurve = props["CustomFanTable"] as? Data, rawCurve.count == 10 {
@@ -194,6 +226,25 @@ public final class IdeaVPCBridge: @unchecked Sendable {
                 )
             }
             defer { IOObjectRelease(service) }
+
+            let initialProps = readProperties(of: service) ?? [:]
+            let protocolVersion = intValue(initialProps, "ControlProtocolVersion") ?? 0
+            if protocolVersion == 0 {
+                // Upstream YogaSMC fallback: write CFProperty directly.
+                var legacyKey = key
+                var legacyValue: Any = value
+                if key == "AlwaysOnUSBState", initialProps["AlwaysOnUSBState"] == nil, initialProps["AlwaysOnUSBMode"] != nil {
+                    legacyKey = "AlwaysOnUSBMode"
+                    legacyValue = ((value as? NSNumber)?.intValue ?? 0) > 0
+                }
+                let rc = IORegistryEntrySetCFProperty(service, legacyKey as CFString, legacyValue as CFTypeRef)
+                _ = IORegistryEntrySetCFProperty(service, "Update" as CFString, kCFBooleanTrue)
+                let afterProps = readProperties(of: service)
+                let msg = (rc == kIOReturnSuccess)
+                    ? "Đã gửi \(legacyKey) tới YogaSMC."
+                    : String(format: "YogaSMC từ chối %@ (0x%08x).", legacyKey, UInt32(bitPattern: rc))
+                return (ControlActionResult(success: rc == kIOReturnSuccess, property: key, message: msg), afterProps.map { parseSnapshot(from: $0) })
+            }
 
             requestCounter &+= 1
             let requestID = "legiontk-\(ProcessInfo.processInfo.processIdentifier)-\(requestCounter)"
