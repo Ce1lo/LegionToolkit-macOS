@@ -646,7 +646,14 @@ public final class LegionHardwareService: ObservableObject, LegionHardwareProvid
 
     @discardableResult
     public func setKeyboardBrightness(_ level: Int) -> ControlActionResult {
-        let (res, kb) = keyboard.setBrightness(level)
+        let clamped = min(2, max(0, level))
+        // Route white-only / 0xC102 keyboards through IdeaVPC BacklightLevel (WMI Lighting / ACPI KBLC).
+        if snapshot.ideaVPC.isAvailable("BacklightLevel"),
+           (!snapshot.keyboard.deviceDetected || snapshot.keyboard.isWhiteOnlyFallback) {
+            let (res, vpcSnap) = ideaVPC.setKeyboardBacklightLevel(clamped)
+            return record(res, updatedVPC: vpcSnap)
+        }
+        let (res, kb) = keyboard.setBrightness(clamped)
         snapshot.keyboard = kb
         return record(res)
     }

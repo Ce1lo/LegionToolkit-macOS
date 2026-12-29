@@ -14,17 +14,27 @@ struct KeyboardTab: View {
     private var kb: KeyboardBacklightState { viewModel.snapshot.keyboard }
     private var vpc: IdeaVPCSnapshot { viewModel.snapshot.ideaVPC }
 
+    private var useVPCWhiteBacklight: Bool {
+        viewModel.featureAvailable("BacklightLevel") && (!kb.deviceDetected || kb.isWhiteOnlyFallback)
+    }
+
+    private var activeBrightnessLevel: Int {
+        useVPCWhiteBacklight ? (vpc.kbdBacklightLevel ?? kb.brightness) : kb.brightness
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                // Keyboard Backlight Control (ITE USB HID)
+                // Keyboard Backlight Control (WMI / ACPI White or ITE 4-Zone RGB 0xCC)
                 LegionCard(padding: 15) {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
                             SectionHeader(
-                                "Đèn nền bàn phím (\(kb.productName))",
+                                useVPCWhiteBacklight ? "Đèn nền bàn phím trắng (WMI / ACPI)" : "Đèn nền bàn phím (\(kb.productName))",
                                 icon: "keyboard.badge.ellipsis",
-                                subtitle: String(format: "HID %04X:%04X · UsagePage 0x%04X / Usage 0x%02X", kb.vendorID, kb.productID, kb.usagePage, kb.usage)
+                                subtitle: useVPCWhiteBacklight
+                                    ? "Điều khiển qua IdeaVPC BacklightLevel (\(vpc.features["BacklightLevel"]?.backend ?? "WMI Lighting"))"
+                                    : String(format: "HID %04X:%04X · UsagePage 0x%04X / Usage 0x%02X", kb.vendorID, kb.productID, kb.usagePage, kb.usage)
                             )
                             Spacer()
                             Button {
@@ -38,13 +48,17 @@ struct KeyboardTab: View {
 
                         // Device status banner
                         HStack(spacing: 8) {
-                            Image(systemName: statusIcon)
-                                .foregroundStyle(statusTint)
-                            Text(kb.statusMessage)
+                            Image(systemName: useVPCWhiteBacklight ? "checkmark.seal.fill" : statusIcon)
+                                .foregroundStyle(useVPCWhiteBacklight ? LegionTheme.batteryGood : statusTint)
+                            Text(
+                                useVPCWhiteBacklight
+                                ? "Đã kết nối điều khiển đèn nền trắng qua IdeaVPC (\(vpc.features["BacklightLevel"]?.backend ?? "WMI Lighting"))."
+                                : kb.statusMessage
+                            )
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(.primary)
                             Spacer()
-                            if kb.permissionDenied {
+                            if !useVPCWhiteBacklight && kb.permissionDenied {
                                 Button("Mở Input Monitoring…") {
                                     viewModel.openInputMonitoringSettings()
                                 }
@@ -55,7 +69,7 @@ struct KeyboardTab: View {
                         .padding(9)
                         .background(
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(statusTint.opacity(0.11))
+                                .fill((useVPCWhiteBacklight ? LegionTheme.batteryGood : statusTint).opacity(0.11))
                         )
 
                         // Brightness Levels
@@ -65,7 +79,7 @@ struct KeyboardTab: View {
                             Spacer()
                             HStack(spacing: 6) {
                                 ForEach([(0, "Tắt"), (1, "Thấp"), (2, "Cao")], id: \.0) { level, label in
-                                    let active = kb.brightness == level
+                                    let active = activeBrightnessLevel == level
                                     Button {
                                         viewModel.setKeyboardBrightness(level)
                                     } label: {
@@ -80,7 +94,7 @@ struct KeyboardTab: View {
                                             )
                                     }
                                     .buttonStyle(.plain)
-                                    .disabled(!kb.deviceDetected)
+                                    .disabled(!useVPCWhiteBacklight && (!kb.deviceDetected || kb.isWhiteOnlyFallback))
                                 }
                             }
                         }

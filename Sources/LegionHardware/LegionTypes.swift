@@ -366,6 +366,7 @@ public struct IdeaVPCSnapshot: Equatable, Sendable {
     public var displayOverDrive: Bool
     public var winKeyLock: Bool
     public var touchpadLock: Bool
+    public var kbdBacklightLevel: Int?
     public var powerLimits: PowerLimitState
     public var features: [String: FeatureCapability]
     public var lastError: String?
@@ -391,6 +392,7 @@ public struct IdeaVPCSnapshot: Equatable, Sendable {
         displayOverDrive: Bool = false,
         winKeyLock: Bool = false,
         touchpadLock: Bool = false,
+        kbdBacklightLevel: Int? = nil,
         powerLimits: PowerLimitState = PowerLimitState(),
         features: [String: FeatureCapability] = [:],
         lastError: String? = nil
@@ -415,6 +417,7 @@ public struct IdeaVPCSnapshot: Equatable, Sendable {
         self.displayOverDrive = displayOverDrive
         self.winKeyLock = winKeyLock
         self.touchpadLock = touchpadLock
+        self.kbdBacklightLevel = kbdBacklightLevel
         self.powerLimits = powerLimits
         self.features = features
         self.lastError = lastError

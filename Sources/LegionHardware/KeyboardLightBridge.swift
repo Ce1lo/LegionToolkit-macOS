@@ -3,8 +3,10 @@ import Foundation
 import IOKit
 import IOKit.hid
 
-/// Safely accesses Lenovo Legion ITE vendor-defined HID feature report interfaces
-/// (`VID 0x048D`, multi-gen Legion PIDs, vendor usage page `>= 0xFF00`, preferring `0xFF89 / 0x10`, Report ID `0x5A`, 17 bytes).
+/// Safely accesses Lenovo Legion ITE vendor-defined HID feature report interfaces:
+/// - **4-Zone RGB** (`VID 0x048D`, `PID 0xC9xx`, `MaxFeatureReportSize >= 33`): uses the real 33-byte Report ID `0xCC` protocol.
+/// - **Fallback / White-only** (`VID 0x048D`, `PID 0xC102`, 17-byte Report ID `0x5A`): does NOT send invalid `0x5A 0xC4` RGB packets;
+///   white backlight brightness is routed through `IdeaVPC` `BacklightLevel` (`WMI Lighting` / `ACPI KBLC`).
 ///
 /// SAFETY INVARIANT:
 /// - Strictly filters `PrimaryUsagePage >= 0xFF00` (vendor-defined pages only).
@@ -17,8 +19,14 @@ public final class KeyboardLightBridge: @unchecked Sendable {
     }
     public static let preferredUsagePage = 0xFF89
     public static let preferredUsage = 0x10
-    public static let featureReportID: Int = 0x5A
-    public static let featureReportLength: Int = 17
+    public static let rgbFeatureReportID: Int = 0xCC
+    public static let rgbFeatureReportLength: Int = 33
+    public static let fallbackFeatureReportID: Int = 0x5A
+    public static let fallbackFeatureReportLength: Int = 17
+
+    private static func isFourZoneRGB(productID: Int, maxFeatureSize: Int) -> Bool {
+        (productID & 0xFF00) == 0xC900 && maxFeatureSize >= rgbFeatureReportLength
+    }
 
     private let lock = NSLock()
     private var lastState = KeyboardBacklightState()
@@ -57,7 +65,7 @@ public final class KeyboardLightBridge: @unchecked Sendable {
                 continue
             }
             let product = props[kIOHIDProductKey] as? String ?? String(format: "ITE RGB (%04X:%04X)", vid, pid)
-            let maxFeature = (props[kIOHIDMaxFeatureReportSizeKey] as? NSNumber)?.intValue ?? Self.featureReportLength
+            let maxFeature = (props[kIOHIDMaxFeatureReportSizeKey] as? NSNumber)?.intValue ?? Self.fallbackFeatureReportLength
             if page == Self.preferredUsagePage && usage == Self.preferredUsage {
                 return (true, product, pid, page, usage, maxFeature)
             }
@@ -140,16 +148,16 @@ public final class KeyboardLightBridge: @unchecked Sendable {
         return .success(body(target))
     }
 
-    private func readFeatureReport(from device: IOHIDDevice) -> Result<[UInt8], ReportReadError> {
-        var buffer = [UInt8](repeating: 0, count: Self.featureReportLength)
-        buffer[0] = UInt8(Self.featureReportID)
-        var length: CFIndex = Self.featureReportLength
+    private func readFeatureReport(from device: IOHIDDevice, reportID: Int, reportLength: Int) -> Result<[UInt8], ReportReadError> {
+        var buffer = [UInt8](repeating: 0, count: reportLength)
+        buffer[0] = UInt8(reportID)
+        var length: CFIndex = reportLength
         let rc = buffer.withUnsafeMutableBufferPointer { ptr -> IOReturn in
             guard let base = ptr.baseAddress else { return kIOReturnNoMemory }
             return IOHIDDeviceGetReport(
                 device,
                 kIOHIDReportTypeFeature,
-                CFIndex(Self.featureReportID),
+                CFIndex(reportID),
                 base,
                 &length
             )
@@ -161,19 +169,41 @@ public final class KeyboardLightBridge: @unchecked Sendable {
         return .success(Array(buffer.prefix(validCount)))
     }
 
-    private func sendFeatureReport(to device: IOHIDDevice, payload: [UInt8]) -> IOReturn {
-        var packet = [UInt8](repeating: 0, count: Self.featureReportLength)
-        packet[0] = UInt8(Self.featureReportID)
-        let copyCount = min(payload.count, Self.featureReportLength - 1)
-        for i in 0..<copyCount {
-            packet[i + 1] = payload[i]
+    private func sendRGBReport(to device: IOHIDDevice, mode: KeyboardBacklightMode, brightness: Int, zones: [RGBColorValue]) -> IOReturn {
+        // Real Lenovo 4-Zone RGB 33-byte Report ID 0xCC protocol:
+        // [0]=0xCC, [1]=0x16, [2]=effect (1=Static,3=Breath,4=Wave,6=Smooth), [3]=speed (1..4),
+        // [4]=brightness (0=off,1=low,2=high), [5..16]=4 RGB zones (R,G,B each), [17..32]=0
+        var packet = [UInt8](repeating: 0, count: Self.rgbFeatureReportLength)
+        packet[0] = UInt8(Self.rgbFeatureReportID)
+        packet[1] = 0x16
+        if brightness <= 0 || mode == .off {
+            packet[2] = 0x01
+            packet[3] = 0x01
+            packet[4] = 0x00
+        } else {
+            let effectByte: UInt8
+            switch mode {
+            case .off, .staticColor: effectByte = 0x01
+            case .breathing: effectByte = 0x03
+            case .wave: effectByte = 0x04
+            case .smooth: effectByte = 0x06
+            }
+            packet[2] = effectByte
+            packet[3] = 0x02
+            packet[4] = UInt8(min(2, max(1, brightness)))
+            for idx in 0..<4 {
+                let color = zones[idx]
+                packet[5 + idx * 3] = color.r
+                packet[6 + idx * 3] = color.g
+                packet[7 + idx * 3] = color.b
+            }
         }
         return packet.withUnsafeBufferPointer { ptr -> IOReturn in
             guard let base = ptr.baseAddress else { return kIOReturnNoMemory }
             return IOHIDDeviceSetReport(
                 device,
                 kIOHIDReportTypeFeature,
-                CFIndex(Self.featureReportID),
+                CFIndex(Self.rgbFeatureReportID),
                 base,
                 packet.count
             )
@@ -204,8 +234,13 @@ public final class KeyboardLightBridge: @unchecked Sendable {
             return state
         }
 
+        let isRGB = Self.isFourZoneRGB(productID: meta.productID, maxFeatureSize: meta.maxFeatureSize)
+        state.isWhiteOnlyFallback = !isRGB
+        let probeID = isRGB ? Self.rgbFeatureReportID : Self.fallbackFeatureReportID
+        let probeLen = isRGB ? Self.rgbFeatureReportLength : Self.fallbackFeatureReportLength
+
         let probeResult = withVendorHIDDevice(productID: meta.productID, usagePage: meta.usagePage, usage: meta.usage) { device -> Result<[UInt8], ReportReadError> in
-            readFeatureReport(from: device)
+            readFeatureReport(from: device, reportID: probeID, reportLength: probeLen)
         }
 
         switch probeResult {
@@ -222,16 +257,12 @@ public final class KeyboardLightBridge: @unchecked Sendable {
                 let hex = bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
                 state.rawReportHex = hex
                 state.lastError = nil
-                // Firmware exposing only a 17-byte 0x5A feature report (without 0xCC 33-byte RGB descriptor)
-                // typically indicates either white-only backlight or a restricted EC fallback state.
-                state.isWhiteOnlyFallback = (meta.maxFeatureSize <= Self.featureReportLength)
-                state.statusMessage = state.isWhiteOnlyFallback
-                    ? "Đã kết nối ITE 8910 (Report 0x5A · 17 byte). Hỗ trợ thử nghiệm độ sáng/màu cơ bản."
-                    : "Đã kết nối ITE 8910 RGB."
+                state.statusMessage = isRGB
+                    ? "Đã kết nối ITE 4-Zone RGB (Report 0xCC · 33 byte)."
+                    : String(format: "Phát hiện %@ (%04X:%04X · Report 0x5A 17 byte — không có 0xCC 4-Zone RGB). Dùng điều khiển đèn trắng qua IdeaVPC / Fn+Space.", meta.product, Self.targetVendorID, meta.productID)
             case .failure(let err):
                 state.rawReportHex = nil
-                state.isWhiteOnlyFallback = true
-                state.statusMessage = String(format: "Đã mở ITE 8910 nhưng đọc report 0x5A trả về 0x%08x (bàn phím có thể chỉ hỗ trợ đèn trắng hoặc cần Fn+Space).", UInt32(bitPattern: err.code))
+                state.statusMessage = String(format: "Đã mở ITE (%04X:%04X) nhưng đọc report 0x%02X trả về 0x%08x.", Self.targetVendorID, meta.productID, probeID, UInt32(bitPattern: err.code))
                 state.lastError = nil
             }
         }
@@ -268,24 +299,17 @@ public final class KeyboardLightBridge: @unchecked Sendable {
         let nextBrightness = min(2, max(0, brightness ?? state.brightness))
         let effectiveMode: KeyboardBacklightMode = nextBrightness == 0 ? .off : mode
 
-        // Build 16-byte payload for ITE 8910 Report ID 0x5A (byte 0 = 0x5A added by sendFeatureReport):
-        // Byte 1: command (0xC4 = set lighting effect on Legion ITE 8910 0x5A interface)
-        // Byte 2: effect mode (0=off, 1=static, 2=breathing, 3=wave, 4=smooth)
-        // Byte 3: brightness (0..2)
-        // Bytes 4..15: 4 RGB zones (R, G, B each)
-        var payload = [UInt8](repeating: 0, count: 16)
-        payload[0] = 0xC4
-        payload[1] = UInt8(effectiveMode.rawValue)
-        payload[2] = UInt8(nextBrightness)
-        for idx in 0..<4 {
-            let color = nextZones[idx]
-            payload[3 + idx * 3] = color.r
-            payload[4 + idx * 3] = color.g
-            payload[5 + idx * 3] = color.b
+        guard Self.isFourZoneRGB(productID: state.productID, maxFeatureSize: state.maxFeatureReportSize) else {
+            state.isWhiteOnlyFallback = true
+            let msg = "Thiết bị này không có giao diện 4-Zone RGB 0xCC (33 byte). Hãy dùng điều khiển đèn trắng qua IdeaVPC / Fn+Space."
+            state.statusMessage = msg
+            state.lastError = msg
+            saveState(state)
+            return (ControlActionResult(success: false, property: "KeyboardBacklight", message: msg), state)
         }
 
         let writeResult = withVendorHIDDevice(productID: state.productID, usagePage: state.usagePage, usage: state.usage) { device -> IOReturn in
-            sendFeatureReport(to: device, payload: payload)
+            sendRGBReport(to: device, mode: effectiveMode, brightness: nextBrightness, zones: nextZones)
         }
 
         switch writeResult {
@@ -305,19 +329,18 @@ public final class KeyboardLightBridge: @unchecked Sendable {
                 state.brightness = nextBrightness
                 state.zones = nextZones
                 state.lastError = nil
-                state.statusMessage = "Đã gửi lệnh report 0x5A tới ITE 8910."
+                state.statusMessage = "Đã gửi lệnh 4-Zone RGB (0xCC) tới ITE."
                 saveState(state)
                 return (
                     ControlActionResult(
                         success: true,
                         property: "KeyboardBacklight",
-                        message: "Đã cập nhật đèn bàn phím (\(effectiveMode.displayNameVI), mức \(nextBrightness))."
+                        message: "Đã cập nhật đèn bàn phím RGB (\(effectiveMode.displayNameVI), mức \(nextBrightness))."
                     ),
                     state
                 )
             } else {
-                state.isWhiteOnlyFallback = true
-                let msg = String(format: "ITE 8910 từ chối lệnh RGB 0x5A (0x%08x). Máy có thể là bản đèn trắng hoặc đang ở fallback mode — hãy dùng phím cứng Fn+Space.", UInt32(bitPattern: rc))
+                let msg = String(format: "ITE từ chối lệnh RGB 0xCC (0x%08x).", UInt32(bitPattern: rc))
                 state.statusMessage = msg
                 state.lastError = msg
                 saveState(state)

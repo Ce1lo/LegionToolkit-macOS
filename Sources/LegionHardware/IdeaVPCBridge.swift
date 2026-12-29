@@ -118,6 +118,7 @@ public final class IdeaVPCBridge: @unchecked Sendable {
                 ("DisplayOverDrive", ["DisplayOverDrive"]),
                 ("WinKeyLock", ["WinKeyLock"]),
                 ("TouchpadLock", ["TouchpadLock"]),
+                ("BacklightLevel", ["BacklightLevel"]),
                 ("CPUSustainedPower", ["CPUSustainedPower"]),
                 ("CPUBoostPower", ["CPUBoostPower"])
             ]
@@ -208,6 +209,7 @@ public final class IdeaVPCBridge: @unchecked Sendable {
             displayOverDrive: boolValue(props, "DisplayOverDrive"),
             winKeyLock: boolValue(props, "WinKeyLock"),
             touchpadLock: boolValue(props, "TouchpadLock"),
+            kbdBacklightLevel: intValue(props, "BacklightLevel"),
             powerLimits: powerLimits,
             features: features,
             lastError: nil
@@ -358,5 +360,10 @@ public final class IdeaVPCBridge: @unchecked Sendable {
         let sanitized = CustomPowerProfile.sanitizeCurve(levels)
         let data = Data(sanitized.map { UInt8(clamping: $0) }) as NSData
         return sendControl(key: "CustomFanTable", value: data)
+    }
+
+    public func setKeyboardBacklightLevel(_ level: Int) -> (ControlActionResult, IdeaVPCSnapshot?) {
+        let clamped = min(2, max(0, level))
+        return sendControl(key: "BacklightLevel", value: NSNumber(value: UInt32(clamped)))
     }
 }
