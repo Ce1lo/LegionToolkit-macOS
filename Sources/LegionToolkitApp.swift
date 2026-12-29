@@ -7,6 +7,17 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var dashboardWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Single-instance guard so LaunchAgent + Login Items never spawn duplicate menu bar icons.
+        if let bundleID = Bundle.main.bundleIdentifier {
+            let myPID = ProcessInfo.processInfo.processIdentifier
+            let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+                .filter { $0.processIdentifier != myPID }
+            if !others.isEmpty {
+                NSApp.terminate(nil)
+                return
+            }
+        }
+
         // Support optional "--open-dashboard" launch flag for testing / direct launch
         if CommandLine.arguments.contains("--open-dashboard") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in

@@ -30,7 +30,7 @@ public struct HardwareProfileDefinition: Codable, Equatable, Sendable {
         cpuPlatform: "any",
         machineTypes: [],
         biosFamilies: [],
-        iteKeyboardPIDs: ["0xC102", "0xC955", "0xC963", "0xC965", "0xC975", "0xC985", "0xC995"],
+        iteKeyboardPIDs: ["0xC102", "0xC955", "0xC963", "0xC965", "0xC973", "0xC975", "0xC983", "0xC984", "0xC985", "0xC993", "0xC994", "0xC995"],
         supportsCustomMode: false,
         defaultSustainedMin: 15,
         defaultSustainedMax: 85,
@@ -63,7 +63,7 @@ public final class HardwareProfileCatalog: @unchecked Sendable {
         }
         self.profiles = loaded.sorted { $0.id < $1.id }
 
-        var pids: Set<Int> = [0xC102, 0xC955, 0xC963, 0xC965, 0xC975, 0xC985, 0xC995]
+        var pids: Set<Int> = [0xC102, 0xC955, 0xC963, 0xC965, 0xC973, 0xC975, 0xC983, 0xC984, 0xC985, 0xC993, 0xC994, 0xC995]
         for profile in loaded {
             for raw in profile.iteKeyboardPIDs {
                 let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)

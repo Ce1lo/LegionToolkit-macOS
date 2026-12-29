@@ -46,7 +46,10 @@ public final class KeyboardLightBridge: @unchecked Sendable {
         }
         defer { IOObjectRelease(iterator) }
 
-        var fallback: (Bool, String, Int, Int, Int, Int)?
+        var preferredRGB: (Bool, String, Int, Int, Int, Int)?
+        var fallbackRGB: (Bool, String, Int, Int, Int, Int)?
+        var preferredFallback: (Bool, String, Int, Int, Int, Int)?
+        var anyFallback: (Bool, String, Int, Int, Int, Int)?
         while case let service = IOIteratorNext(iterator), service != 0 {
             defer { IOObjectRelease(service) }
             var propsRef: Unmanaged<CFMutableDictionary>?
@@ -66,14 +69,26 @@ public final class KeyboardLightBridge: @unchecked Sendable {
             }
             let product = props[kIOHIDProductKey] as? String ?? String(format: "ITE RGB (%04X:%04X)", vid, pid)
             let maxFeature = (props[kIOHIDMaxFeatureReportSizeKey] as? NSNumber)?.intValue ?? Self.fallbackFeatureReportLength
-            if page == Self.preferredUsagePage && usage == Self.preferredUsage {
-                return (true, product, pid, page, usage, maxFeature)
+            let candidate = (true, product, pid, page, usage, maxFeature)
+            // Always prefer genuine 4-Zone RGB (048D:C9xx, >=33-byte 0xCC) over 048D:C102 (0x5A matrix).
+            if Self.isFourZoneRGB(productID: pid, maxFeatureSize: maxFeature) {
+                if page == Self.preferredUsagePage && usage == Self.rgbFeatureReportID {
+                    return candidate
+                }
+                if preferredRGB == nil && page == Self.preferredUsagePage {
+                    preferredRGB = candidate
+                } else if fallbackRGB == nil {
+                    fallbackRGB = candidate
+                }
+                continue
             }
-            if fallback == nil {
-                fallback = (true, product, pid, page, usage, maxFeature)
+            if page == Self.preferredUsagePage && usage == Self.preferredUsage {
+                preferredFallback = candidate
+            } else if anyFallback == nil {
+                anyFallback = candidate
             }
         }
-        return fallback ?? (false, "ITE RGB Keyboard", 0, Self.preferredUsagePage, Self.preferredUsage, 17)
+        return preferredRGB ?? fallbackRGB ?? preferredFallback ?? anyFallback ?? (false, "ITE RGB Keyboard", 0, Self.preferredUsagePage, Self.preferredUsage, 17)
     }
 
     private struct HIDError: Error {

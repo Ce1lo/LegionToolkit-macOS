@@ -186,8 +186,8 @@ struct KeyboardTab: View {
                                     .disabled(!kb.deviceDetected)
                                 }
                             }
-                        } else {
-                            Text("Thiết bị đang ở chế độ bàn phím đèn trắng (White-only fallback). Bạn vẫn có thể điều chỉnh mức sáng 0 / 1 / 2.")
+                        } else if !useVPCWhiteBacklight {
+                            Text("Hiện chỉ phát hiện ma trận phím ITE 048D:C102 (không phải bộ điều khiển RGB 4 vùng 048D:C975). Bạn vẫn có thể bấm Fn + Space để đổi đèn; nếu thiếu 048D:C975 sau reboot, hãy thử EC Reset (tắt máy, rút sạc, giữ nút nguồn 60 giây).")
                                 .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                         }
