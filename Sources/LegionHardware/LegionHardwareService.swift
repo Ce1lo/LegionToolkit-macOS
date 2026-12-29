@@ -67,8 +67,17 @@ public final class LegionHardwareService: ObservableObject, LegionHardwareProvid
         )
     }
 
+    public static let autoHiDPIEnabledKey = "legion.toolkit.autoHiDPI.enabled"
+    public static let autoHiDPIWidthKey = "legion.toolkit.autoHiDPI.width"
+    public static let autoHiDPIHeightKey = "legion.toolkit.autoHiDPI.height"
+    public static let autoHiDPIHzKey = "legion.toolkit.autoHiDPI.hz"
+
     public func startMonitoring() {
         display.restoreColorSync()
+        migrateAndApplyAutoHiDPIOnLaunch()
+        if system.scrollFlip.isEnabledPreference && system.scrollFlip.isPermissionGranted {
+            _ = system.scrollFlip.start()
+        }
         refreshAll()
         system.startPowerWatcher { [weak self] onAC in
             Task { @MainActor [weak self] in
@@ -94,6 +103,7 @@ public final class LegionHardwareService: ObservableObject, LegionHardwareProvid
         telemetryTimer?.invalidate()
         telemetryTimer = nil
         system.stopPowerWatcher()
+        system.scrollFlip.stop()
         display.restoreColorSync()
         system.setCaffeinateEnabled(false)
     }
@@ -174,6 +184,54 @@ public final class LegionHardwareService: ObservableObject, LegionHardwareProvid
         cancelWakeDisplayWorkItems()
     }
 
+    private func loadPreferredHiDPITargetFromDefaults() -> (width: Int, height: Int, refreshRate: Int, hiDPI: Bool)? {
+        let ud = UserDefaults.standard
+        guard ud.bool(forKey: Self.autoHiDPIEnabledKey) else { return nil }
+        let w = ud.integer(forKey: Self.autoHiDPIWidthKey)
+        let h = ud.integer(forKey: Self.autoHiDPIHeightKey)
+        guard w > 0, h > 0 else { return nil }
+        let hz = ud.integer(forKey: Self.autoHiDPIHzKey)
+        return (w, h, hz, true)
+    }
+
+    private func savePreferredHiDPITarget(width: Int, height: Int, refreshRate: Int, enabled: Bool) {
+        let ud = UserDefaults.standard
+        ud.set(enabled, forKey: Self.autoHiDPIEnabledKey)
+        ud.set(width, forKey: Self.autoHiDPIWidthKey)
+        ud.set(height, forKey: Self.autoHiDPIHeightKey)
+        ud.set(refreshRate, forKey: Self.autoHiDPIHzKey)
+    }
+
+    private func migrateAndApplyAutoHiDPIOnLaunch() {
+        let ud = UserDefaults.standard
+        if ud.object(forKey: Self.autoHiDPIEnabledKey) == nil,
+           let migrated = loadPreferredHiDPITargetFromLaunchAgent() {
+            savePreferredHiDPITarget(
+                width: migrated.width,
+                height: migrated.height,
+                refreshRate: migrated.refreshRate,
+                enabled: true
+            )
+            display.appendWakeLog("autoHiDPI: migrated \(migrated.width)x\(migrated.height) @\(migrated.refreshRate)Hz from LaunchAgent")
+        }
+        guard let target = loadPreferredHiDPITargetFromDefaults() else { return }
+        let snap = display.readSnapshot()
+        if let cur = snap.currentMode,
+           cur.isHiDPI,
+           cur.width == target.width,
+           cur.height == target.height,
+           (target.refreshRate == 0 || cur.refreshRate == target.refreshRate) {
+            return
+        }
+        _ = display.switchMode(
+            width: target.width,
+            height: target.height,
+            refreshRate: target.refreshRate > 0 ? target.refreshRate : nil,
+            hiDPI: true,
+            persist: true
+        )
+    }
+
     private func loadPreferredHiDPITargetFromLaunchAgent() -> (width: Int, height: Int, refreshRate: Int, hiDPI: Bool)? {
         let plistURL = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/LaunchAgents/com.local.legion-display.plist")
@@ -204,7 +262,7 @@ public final class LegionHardwareService: ObservableObject, LegionHardwareProvid
         if let cur = dispSnap.currentMode, cur.isHiDPI {
             preSleepDisplayTarget = (cur.width, cur.height, cur.refreshRate, true)
         } else {
-            preSleepDisplayTarget = loadPreferredHiDPITargetFromLaunchAgent()
+            preSleepDisplayTarget = loadPreferredHiDPITargetFromDefaults() ?? loadPreferredHiDPITargetFromLaunchAgent()
         }
         if let t = preSleepDisplayTarget {
             display.appendWakeLog("willSleep: saved target \(t.width)x\(t.height) @\(t.refreshRate)Hz HiDPI=\(t.hiDPI)")
@@ -225,6 +283,7 @@ public final class LegionHardwareService: ObservableObject, LegionHardwareProvid
         postWakeGuardUntil = Date().addingTimeInterval(15.0)
         guard let target = preSleepDisplayTarget
             ?? activeWakeDisplayTarget
+            ?? loadPreferredHiDPITargetFromDefaults()
             ?? loadPreferredHiDPITargetFromLaunchAgent() else {
             preSleepDisplayTarget = nil
             return
@@ -552,6 +611,15 @@ public final class LegionHardwareService: ObservableObject, LegionHardwareProvid
             hiDPI: preset.isHiDPI,
             persist: persist
         )
+        if res.success && preset.isHiDPI && persist {
+            savePreferredHiDPITarget(
+                width: preset.width,
+                height: preset.height,
+                refreshRate: targetHz ?? 0,
+                enabled: true
+            )
+            snapshot.utilities = system.readUtilityStatus()
+        }
         snapshot.display = display.readSnapshot()
         return record(res)
     }
@@ -602,9 +670,48 @@ public final class LegionHardwareService: ObservableObject, LegionHardwareProvid
 
     @discardableResult
     public func setMouseScrollFlipEnabled(_ enabled: Bool) -> ControlActionResult {
-        let res = system.setLaunchAgentEnabled(label: PowerAndSystemBridge.mouseScrollFlipLabel, enabled: enabled)
+        system.scrollFlip.isEnabledPreference = enabled
+        if enabled {
+            if system.scrollFlip.isPermissionGranted && system.scrollFlip.start() {
+                // Built-in active; disable standalone LaunchAgent if present to avoid double-inversion.
+                if snapshot.utilities.mouseScrollFlipInstalled {
+                    _ = system.setLaunchAgentEnabled(label: PowerAndSystemBridge.mouseScrollFlipLabel, enabled: false)
+                }
+                snapshot.utilities = system.readUtilityStatus()
+                return record(ControlActionResult(success: true, property: "MouseScrollFlip", message: "Đã bật đảo cuộn chuột tích hợp."))
+            }
+            // Fall back to existing standalone LaunchAgent if Accessibility hasn't been granted to LegionToolkit yet.
+            if snapshot.utilities.mouseScrollFlipInstalled {
+                let res = system.setLaunchAgentEnabled(label: PowerAndSystemBridge.mouseScrollFlipLabel, enabled: true)
+                snapshot.utilities = system.readUtilityStatus()
+                return record(res)
+            }
+            system.scrollFlip.requestAccessibilityPrompt()
+            snapshot.utilities = system.readUtilityStatus()
+            return record(ControlActionResult(success: false, property: "MouseScrollFlip", message: "Cần cấp quyền Accessibility cho Legion Toolkit."))
+        } else {
+            system.scrollFlip.stop()
+            if snapshot.utilities.mouseScrollFlipInstalled {
+                _ = system.setLaunchAgentEnabled(label: PowerAndSystemBridge.mouseScrollFlipLabel, enabled: false)
+            }
+            snapshot.utilities = system.readUtilityStatus()
+            return record(ControlActionResult(success: true, property: "MouseScrollFlip", message: "Đã tắt đảo cuộn chuột."))
+        }
+    }
+
+    @discardableResult
+    public func setAutoHiDPIEnabled(_ enabled: Bool) -> ControlActionResult {
+        if enabled, let cur = snapshot.display.currentMode, cur.isHiDPI {
+            savePreferredHiDPITarget(width: cur.width, height: cur.height, refreshRate: cur.refreshRate, enabled: true)
+        } else {
+            UserDefaults.standard.set(enabled, forKey: Self.autoHiDPIEnabledKey)
+        }
         snapshot.utilities = system.readUtilityStatus()
-        return record(res)
+        return record(ControlActionResult(
+            success: true,
+            property: "AutoHiDPI",
+            message: enabled ? "Đã bật tự áp dụng HiDPI tích hợp khi đăng nhập & wake." : "Đã tắt tự áp dụng HiDPI tích hợp."
+        ))
     }
 
     @discardableResult

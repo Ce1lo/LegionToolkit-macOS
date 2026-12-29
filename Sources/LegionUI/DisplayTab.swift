@@ -139,28 +139,27 @@ struct DisplayTab: View {
                     }
                 }
 
-                // Login Persistence Agent
+                // Integrated Auto HiDPI Persistence
                 LegionCard(padding: 15) {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("Tự áp dụng HiDPI khi đăng nhập (com.local.legion-display)")
+                            Text("Tự áp dụng HiDPI tích hợp (Đăng nhập & Wake)")
                                 .font(.system(size: 12.5, weight: .semibold))
                             Text(
-                                viewModel.snapshot.utilities.legionDisplayInstalled
-                                ? (viewModel.snapshot.utilities.legionDisplayLoaded ? "LaunchAgent đang bật và đã nạp cấu hình màn hình." : "Đã cài LaunchAgent nhưng hiện đang tắt.")
-                                : "Chưa phát hiện ~/Library/LaunchAgents/com.local.legion-display.plist"
+                                viewModel.snapshot.utilities.autoHiDPIEnabled
+                                ? "Đang lưu: \(viewModel.snapshot.utilities.preferredHiDPILabel.isEmpty ? "Theo chế độ HiDPI hiện tại" : viewModel.snapshot.utilities.preferredHiDPILabel) (không cần LaunchAgent riêng)"
+                                : "Tự lưu và khôi phục chế độ HiDPI khi mở app hoặc thức dậy từ Sleep."
                             )
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                         }
                         Spacer()
                         Toggle("", isOn: Binding(
-                            get: { viewModel.snapshot.utilities.legionDisplayLoaded },
-                            set: { viewModel.setLegionDisplayAgentEnabled($0) }
+                            get: { viewModel.snapshot.utilities.autoHiDPIEnabled },
+                            set: { viewModel.setAutoHiDPIEnabled($0) }
                         ))
                         .toggleStyle(.switch)
                         .labelsHidden()
-                        .disabled(!viewModel.snapshot.utilities.legionDisplayInstalled)
                     }
                 }
             }

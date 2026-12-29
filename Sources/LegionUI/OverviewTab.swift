@@ -123,11 +123,11 @@ struct OverviewTab: View {
 
                     MetricCard(
                         title: "GPU",
-                        value: vpc.gpuTempC.map { "\($0)°C" } ?? "—",
-                        detail: "\(gpu.vramGB)GB VRAM · \(gpu.metalSupport)",
+                        value: (vpc.gpuTempC ?? gpu.tempC).map { "\($0)°C" } ?? "—",
+                        detail: gpuMetricDetail,
                         icon: "memorychip",
-                        tint: vpc.gpuTempC.map { LegionTheme.tempColor(Double($0)) } ?? .secondary,
-                        progress: vpc.gpuTempC.map { Double($0) / 100.0 }
+                        tint: (vpc.gpuTempC ?? gpu.tempC).map { LegionTheme.tempColor(Double($0)) } ?? .secondary,
+                        progress: (gpu.utilizationPct.map { Double($0) / 100.0 }) ?? (vpc.gpuTempC ?? gpu.tempC).map { Double($0) / 100.0 }
                     )
 
                     MetricCard(
@@ -221,10 +221,10 @@ struct OverviewTab: View {
                                         .background(Capsule().fill(LegionTheme.batteryGood.opacity(0.14)))
                                         .foregroundStyle(LegionTheme.batteryGood)
                                 }
-                                Text("\(gpu.vramGB > 0 ? "\(gpu.vramGB)GB VRAM" : "VRAM —")\(gpu.dgpuVendorID.isEmpty ? "" : " · \(gpu.dgpuVendorID):\(gpu.dgpuDeviceID)") · iGPU: \(gpu.igpuDriverLoaded ? (gpu.igpuName.isEmpty ? "Bật" : gpu.igpuName) : "Tắt")")
+                                Text(gpuExtraSummary)
                                     .font(.system(size: 10.5))
                                     .foregroundStyle(.secondary)
-                                    .lineLimit(1)
+                                    .lineLimit(2)
                             }
                         }
                     }
@@ -232,6 +232,46 @@ struct OverviewTab: View {
             }
             .padding(18)
         }
+    }
+
+    private var gpuMetricDetail: String {
+        var parts: [String] = []
+        if let util = gpu.utilizationPct {
+            parts.append("Util \(util)%")
+        }
+        if let pW = gpu.powerWatts {
+            parts.append(String(format: "%.1fW", pW))
+        }
+        if let used = gpu.vramUsedMB, let total = gpu.vramTotalMB, total > 0 {
+            parts.append(String(format: "%.1f/%.0fGB", Double(used) / 1024.0, Double(total) / 1024.0))
+        } else if gpu.vramGB > 0 {
+            parts.append("\(gpu.vramGB)GB VRAM")
+        }
+        if parts.isEmpty {
+            return "\(gpu.metalSupport)"
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private var gpuExtraSummary: String {
+        var parts: [String] = []
+        if let c = gpu.coreClockMHz, let m = gpu.memClockMHz {
+            parts.append("Core \(c) / Mem \(m) MHz")
+        }
+        if let ps = gpu.performanceState {
+            parts.append("P\(ps)")
+        }
+        if let dec = gpu.nvdecUtilPct, dec > 0 {
+            parts.append("NVDEC \(dec)%")
+        }
+        if let enc = gpu.nvencUtilPct, enc > 0 {
+            parts.append("NVENC \(enc)%")
+        }
+        if !gpu.dgpuVendorID.isEmpty {
+            parts.append("\(gpu.dgpuVendorID):\(gpu.dgpuDeviceID)")
+        }
+        parts.append("iGPU: \(gpu.igpuDriverLoaded ? (gpu.igpuName.isEmpty ? "Bật" : gpu.igpuName) : "Tắt")")
+        return parts.joined(separator: " · ")
     }
 
     private var powerLimitSummary: String {

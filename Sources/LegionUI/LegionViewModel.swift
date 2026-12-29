@@ -54,6 +54,7 @@ final class LegionViewModel: ObservableObject {
     @Published var selectedTab: DashboardTab = .overview
     @Published var toastMessage: String?
     @Published var toastIsError: Bool = false
+    @Published var latestRelease: AppReleaseInfo?
     @Published var launchAtLogin: Bool = LaunchAtLoginHelper.isEnabled
     @Published var showMenuBarReadout: Bool {
         didSet {
@@ -123,6 +124,7 @@ final class LegionViewModel: ObservableObject {
             .store(in: &cancellables)
 
         service.startMonitoring()
+        checkForUpdates(userInitiated: false)
 
         if applyProfileOnLaunch {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
@@ -741,6 +743,32 @@ final class LegionViewModel: ObservableObject {
 
     func setMouseScrollFlipEnabled(_ enabled: Bool) {
         handle(hardware.setMouseScrollFlipEnabled(enabled))
+    }
+
+    func setAutoHiDPIEnabled(_ enabled: Bool) {
+        handle(hardware.setAutoHiDPIEnabled(enabled))
+    }
+
+    func requestScrollFlipAccessibility() {
+        hardware.system.scrollFlip.requestAccessibilityPrompt()
+        showToast("Đã mở yêu cầu Accessibility — cấp quyền cho Legion Toolkit rồi bật lại công tắc.")
+    }
+
+    func checkForUpdates(userInitiated: Bool) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let info = await UpdateChecker.checkLatest()
+            self.latestRelease = info
+            if userInitiated {
+                if let info {
+                    self.showToast(info.isUpdateAvailable
+                        ? "Có bản cập nhật mới \(info.tagName)!"
+                        : "Bạn đang dùng bản mới nhất (v\(UpdateChecker.currentVersion)).")
+                } else {
+                    self.showToast("Không kiểm tra được cập nhật lúc này.", isError: true)
+                }
+            }
+        }
     }
 
     func setLegionDisplayAgentEnabled(_ enabled: Bool) {

@@ -406,10 +406,12 @@ struct MenuBarPopoverView: View {
 
             QuickToggleTile(
                 title: "Đảo cuộn chuột",
-                subtitle: viewModel.snapshot.utilities.mouseScrollFlipRunning ? "Đang chạy" : "Tắt",
+                subtitle: viewModel.snapshot.utilities.mouseScrollFlipBuiltIn
+                    ? "Tích hợp"
+                    : (viewModel.snapshot.utilities.mouseScrollFlipRunning ? "Đang chạy" : "Tắt"),
                 icon: "computermouse",
                 isOn: viewModel.snapshot.utilities.mouseScrollFlipRunning,
-                isAvailable: viewModel.snapshot.utilities.mouseScrollFlipInstalled,
+                isAvailable: true,
                 accent: LegionTheme.accentCyan
             ) {
                 viewModel.setMouseScrollFlipEnabled(!viewModel.snapshot.utilities.mouseScrollFlipRunning)

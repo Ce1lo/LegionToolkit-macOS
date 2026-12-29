@@ -67,6 +67,18 @@ struct DashboardWindowView: View {
                     }
                     .font(.system(size: 10.5).monospacedDigit())
                     .foregroundStyle(.secondary)
+
+                    if let rel = viewModel.latestRelease, rel.isUpdateAvailable {
+                        Link(destination: rel.htmlURL) {
+                            Label("Có bản mới \(rel.tagName)", systemImage: "arrow.down.circle.fill")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(LegionTheme.accentCyan)
+                        }
+                    } else {
+                        Text("v\(UpdateChecker.currentVersion)")
+                            .font(.system(size: 9.5).monospacedDigit())
+                            .foregroundStyle(.tertiary)
+                    }
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -221,10 +221,12 @@ struct KeyboardTab: View {
 
                             QuickToggleTile(
                                 title: "Đảo cuộn chuột ngoài",
-                                subtitle: viewModel.snapshot.utilities.mouseScrollFlipRunning ? "com.local.mouse-scroll-flip: Bật" : "com.local.mouse-scroll-flip: Tắt",
+                                subtitle: viewModel.snapshot.utilities.mouseScrollFlipBuiltIn
+                                    ? "Tích hợp trong app: Bật"
+                                    : (viewModel.snapshot.utilities.mouseScrollFlipRunning ? "LaunchAgent dự phòng: Bật" : "Tắt"),
                                 icon: "computermouse",
                                 isOn: viewModel.snapshot.utilities.mouseScrollFlipRunning,
-                                isAvailable: viewModel.snapshot.utilities.mouseScrollFlipInstalled,
+                                isAvailable: true,
                                 accent: LegionTheme.accentCyan
                             ) {
                                 viewModel.setMouseScrollFlipEnabled(!viewModel.snapshot.utilities.mouseScrollFlipRunning)

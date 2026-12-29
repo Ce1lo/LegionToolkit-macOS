@@ -731,6 +731,18 @@ public struct GPUStatus: Equatable, Sendable {
     public var metalSupport: String
     public var igpuName: String
     public var igpuDriverLoaded: Bool
+    public var utilizationPct: Int?
+    public var memoryUtilizationPct: Int?
+    public var vramUsedMB: Int?
+    public var vramTotalMB: Int?
+    public var powerWatts: Double?
+    public var powerLimitWatts: Double?
+    public var coreClockMHz: Int?
+    public var memClockMHz: Int?
+    public var performanceState: Int?
+    public var tempC: Int?
+    public var nvdecUtilPct: Int?
+    public var nvencUtilPct: Int?
 
     public init(
         cpuName: String = "CPU",
@@ -740,7 +752,19 @@ public struct GPUStatus: Equatable, Sendable {
         vramGB: Int = 0,
         metalSupport: String = "Unknown",
         igpuName: String = "",
-        igpuDriverLoaded: Bool = false
+        igpuDriverLoaded: Bool = false,
+        utilizationPct: Int? = nil,
+        memoryUtilizationPct: Int? = nil,
+        vramUsedMB: Int? = nil,
+        vramTotalMB: Int? = nil,
+        powerWatts: Double? = nil,
+        powerLimitWatts: Double? = nil,
+        coreClockMHz: Int? = nil,
+        memClockMHz: Int? = nil,
+        performanceState: Int? = nil,
+        tempC: Int? = nil,
+        nvdecUtilPct: Int? = nil,
+        nvencUtilPct: Int? = nil
     ) {
         self.cpuName = cpuName
         self.dgpuName = dgpuName
@@ -750,30 +774,57 @@ public struct GPUStatus: Equatable, Sendable {
         self.metalSupport = metalSupport
         self.igpuName = igpuName
         self.igpuDriverLoaded = igpuDriverLoaded
+        self.utilizationPct = utilizationPct
+        self.memoryUtilizationPct = memoryUtilizationPct
+        self.vramUsedMB = vramUsedMB
+        self.vramTotalMB = vramTotalMB
+        self.powerWatts = powerWatts
+        self.powerLimitWatts = powerLimitWatts
+        self.coreClockMHz = coreClockMHz
+        self.memClockMHz = memClockMHz
+        self.performanceState = performanceState
+        self.tempC = tempC
+        self.nvdecUtilPct = nvdecUtilPct
+        self.nvencUtilPct = nvencUtilPct
     }
 }
 
 public struct UtilityStatus: Equatable, Sendable {
     public var mouseScrollFlipInstalled: Bool
     public var mouseScrollFlipRunning: Bool
+    public var mouseScrollFlipBuiltIn: Bool
+    public var mouseScrollFlipNeedsAccessibility: Bool
     public var legionDisplayInstalled: Bool
     public var legionDisplayLoaded: Bool
     public var legionDisplayLastExitCode: Int?
+    public var autoHiDPIEnabled: Bool
+    public var preferredHiDPILabel: String
+    public var alc257DaemonRunning: Bool
     public var caffeinateActive: Bool
 
     public init(
         mouseScrollFlipInstalled: Bool = false,
         mouseScrollFlipRunning: Bool = false,
+        mouseScrollFlipBuiltIn: Bool = false,
+        mouseScrollFlipNeedsAccessibility: Bool = false,
         legionDisplayInstalled: Bool = false,
         legionDisplayLoaded: Bool = false,
         legionDisplayLastExitCode: Int? = nil,
+        autoHiDPIEnabled: Bool = false,
+        preferredHiDPILabel: String = "",
+        alc257DaemonRunning: Bool = false,
         caffeinateActive: Bool = false
     ) {
         self.mouseScrollFlipInstalled = mouseScrollFlipInstalled
         self.mouseScrollFlipRunning = mouseScrollFlipRunning
+        self.mouseScrollFlipBuiltIn = mouseScrollFlipBuiltIn
+        self.mouseScrollFlipNeedsAccessibility = mouseScrollFlipNeedsAccessibility
         self.legionDisplayInstalled = legionDisplayInstalled
         self.legionDisplayLoaded = legionDisplayLoaded
         self.legionDisplayLastExitCode = legionDisplayLastExitCode
+        self.autoHiDPIEnabled = autoHiDPIEnabled
+        self.preferredHiDPILabel = preferredHiDPILabel
+        self.alc257DaemonRunning = alc257DaemonRunning
         self.caffeinateActive = caffeinateActive
     }
 }

@@ -13,8 +13,11 @@ public final class PowerAndSystemBridge: @unchecked Sendable {
     public static let legionDisplayLabel = "com.local.legion-display"
 
     private let lock = NSLock()
+    public let scrollFlip = ScrollFlipHelper()
     private var caffeinateAssertionID: IOPMAssertionID = 0
     private var caffeinateActive: Bool = false
+    private var cachedAlc257Running: Bool = false
+    private var lastAlc257Check: Date = .distantPast
 
     private var powerRunLoopSource: CFRunLoopSource?
     private var lastExternalConnected: Bool?
@@ -263,6 +266,26 @@ public final class PowerAndSystemBridge: @unchecked Sendable {
         return (proc.terminationStatus == 0, errText)
     }
 
+    private func checkAlc257DaemonRunning() -> Bool {
+        if Date().timeIntervalSince(lastAlc257Check) < 10.0 {
+            return cachedAlc257Running
+        }
+        lastAlc257Check = Date()
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+        proc.arguments = ["-f", "alc257-jackfix.sh"]
+        proc.standardOutput = Pipe()
+        proc.standardError = Pipe()
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+            cachedAlc257Running = (proc.terminationStatus == 0)
+        } catch {
+            cachedAlc257Running = false
+        }
+        return cachedAlc257Running
+    }
+
     public func readUtilityStatus() -> UtilityStatus {
         let fm = FileManager.default
         let scrollInstalled = fm.fileExists(atPath: plistURL(for: Self.mouseScrollFlipLabel).path)
@@ -270,6 +293,14 @@ public final class PowerAndSystemBridge: @unchecked Sendable {
 
         let scrollState = queryLaunchAgent(label: Self.mouseScrollFlipLabel)
         let displayState = queryLaunchAgent(label: Self.legionDisplayLabel)
+        let builtInScrollRunning = scrollFlip.isRunning
+        let needsAX = !scrollFlip.isPermissionGranted
+
+        let autoHiDPI = UserDefaults.standard.bool(forKey: "legion.toolkit.autoHiDPI.enabled")
+        let prefW = UserDefaults.standard.integer(forKey: "legion.toolkit.autoHiDPI.width")
+        let prefH = UserDefaults.standard.integer(forKey: "legion.toolkit.autoHiDPI.height")
+        let prefHz = UserDefaults.standard.integer(forKey: "legion.toolkit.autoHiDPI.hz")
+        let prefLabel = (prefW > 0 && prefH > 0) ? "\(prefW)×\(prefH)\(prefHz > 0 ? " @\(prefHz)Hz" : "") HiDPI" : ""
 
         lock.lock()
         let caffeinate = caffeinateActive
@@ -277,10 +308,15 @@ public final class PowerAndSystemBridge: @unchecked Sendable {
 
         return UtilityStatus(
             mouseScrollFlipInstalled: scrollInstalled,
-            mouseScrollFlipRunning: scrollState.running,
+            mouseScrollFlipRunning: builtInScrollRunning || scrollState.running,
+            mouseScrollFlipBuiltIn: builtInScrollRunning,
+            mouseScrollFlipNeedsAccessibility: needsAX,
             legionDisplayInstalled: displayInstalled,
             legionDisplayLoaded: displayState.loaded,
             legionDisplayLastExitCode: displayState.exitCode,
+            autoHiDPIEnabled: autoHiDPI,
+            preferredHiDPILabel: prefLabel,
+            alc257DaemonRunning: checkAlc257DaemonRunning(),
             caffeinateActive: caffeinate
         )
     }
@@ -404,6 +440,9 @@ public final class PowerAndSystemBridge: @unchecked Sendable {
             return 0
         }()
 
+        let accelStats = readIOAcceleratorStats()
+        let vramTotalMB = accelStats.vramTotalMB ?? (vramGB > 0 ? vramGB * 1024 : nil)
+
         return GPUStatus(
             cpuName: readCPUBrandString(),
             dgpuName: primary?.name ?? "Unknown GPU",
@@ -412,8 +451,73 @@ public final class PowerAndSystemBridge: @unchecked Sendable {
             vramGB: vramGB,
             metalSupport: metalLabel,
             igpuName: secondary?.name ?? "",
-            igpuDriverLoaded: secondary != nil
+            igpuDriverLoaded: secondary != nil,
+            utilizationPct: accelStats.utilizationPct,
+            memoryUtilizationPct: accelStats.memoryUtilizationPct,
+            vramUsedMB: accelStats.vramUsedMB,
+            vramTotalMB: vramTotalMB,
+            powerWatts: accelStats.powerWatts,
+            powerLimitWatts: accelStats.powerLimitWatts,
+            coreClockMHz: accelStats.coreClockMHz,
+            memClockMHz: accelStats.memClockMHz,
+            performanceState: accelStats.performanceState,
+            tempC: accelStats.tempC,
+            nvdecUtilPct: accelStats.nvdecUtilPct,
+            nvencUtilPct: accelStats.nvencUtilPct
         )
+    }
+
+    private func readIOAcceleratorStats() -> (
+        utilizationPct: Int?,
+        memoryUtilizationPct: Int?,
+        vramUsedMB: Int?,
+        vramTotalMB: Int?,
+        powerWatts: Double?,
+        powerLimitWatts: Double?,
+        coreClockMHz: Int?,
+        memClockMHz: Int?,
+        performanceState: Int?,
+        tempC: Int?,
+        nvdecUtilPct: Int?,
+        nvencUtilPct: Int?
+    ) {
+        guard let matching = IOServiceMatching("IOAccelerator") else {
+            return (nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+        }
+        var iterator: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == kIOReturnSuccess else {
+            return (nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+        }
+        defer { IOObjectRelease(iterator) }
+
+        while case let service = IOIteratorNext(iterator), service != 0 {
+            defer { IOObjectRelease(service) }
+            var propsRef: Unmanaged<CFMutableDictionary>?
+            guard IORegistryEntryCreateCFProperties(service, &propsRef, kCFAllocatorDefault, 0) == kIOReturnSuccess,
+                  let props = propsRef?.takeRetainedValue() as? [String: Any],
+                  let stats = props["PerformanceStatistics"] as? [String: Any] else {
+                continue
+            }
+            let util = (stats["Device Utilization %"] as? NSNumber)?.intValue
+            let memUtil = (stats["Memory Utilization %"] as? NSNumber)?.intValue
+            let vramUsedMB = (stats["vramUsedBytes"] as? NSNumber).map { Int($0.uint64Value / (1024 * 1024)) }
+            let vramTotalMB = (props["VRAM,totalMB"] as? NSNumber)?.intValue
+                ?? (stats["vramFreeBytes"] as? NSNumber).flatMap { freeNum in
+                    (stats["vramUsedBytes"] as? NSNumber).map { usedNum in
+                        Int((freeNum.uint64Value + usedNum.uint64Value) / (1024 * 1024))
+                    }
+                }
+            let powerW = (stats["Total Power(mW)"] as? NSNumber).map { $0.doubleValue / 1000.0 }
+            let powerLimitW = (stats["Power Limit(mW)"] as? NSNumber).map { $0.doubleValue / 1000.0 }
+            let coreMHz = (stats["Core Clock(MHz)"] as? NSNumber)?.intValue
+            let memMHz = (stats["Memory Clock(MHz)"] as? NSNumber)?.intValue
+            let pstate = (stats["Performance State"] as? NSNumber)?.intValue
+            let tempC = (stats["Temperature(C)"] as? NSNumber)?.intValue
+            let nvdec = (stats["NVDEC Utilization %"] as? NSNumber)?.intValue
+            let nvenc = (stats["NVENC Utilization %"] as? NSNumber)?.intValue
+            return (util, memUtil, vramUsedMB, vramTotalMB, powerW, powerLimitW, coreMHz, memMHz, pstate, tempC, nvdec, nvenc)
+        }
+        return (nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
     }
 
     private func readPCIUInt16(_ service: io_service_t, key: String) -> UInt16? {

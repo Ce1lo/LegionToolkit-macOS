@@ -123,6 +123,72 @@ struct AutomationTab: View {
                         Divider()
 
                         HStack {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Đảo cuộn chuột độc lập (Tích hợp)")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                Text(scrollFlipStatusText)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if viewModel.snapshot.utilities.mouseScrollFlipNeedsAccessibility {
+                                Button("Cấp quyền AX") {
+                                    viewModel.requestScrollFlipAccessibility()
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                            Toggle("", isOn: Binding(
+                                get: { viewModel.snapshot.utilities.mouseScrollFlipRunning },
+                                set: { viewModel.setMouseScrollFlipEnabled($0) }
+                            ))
+                            .toggleStyle(.switch)
+                            .labelsHidden()
+                        }
+
+                        Divider()
+
+                        HStack {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("ALC257 Combo-Jack Wake Fix (Daemon)")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                Text(viewModel.snapshot.utilities.alc257DaemonRunning
+                                     ? "com.local.alc257jackfix đang chạy (tự fix tai nghe sau Sleep)"
+                                     : "Không phát hiện daemon (chỉ cần cho codec Realtek ALC257)")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Circle()
+                                .fill(viewModel.snapshot.utilities.alc257DaemonRunning ? LegionTheme.batteryGood : Color.secondary.opacity(0.4))
+                                .frame(width: 8, height: 8)
+                        }
+
+                        Divider()
+
+                        HStack {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Kiểm tra cập nhật (GitHub Releases)")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                Text(updateStatusText)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if let rel = viewModel.latestRelease, rel.isUpdateAvailable {
+                                Link("Tải \(rel.tagName)", destination: rel.htmlURL)
+                                    .font(.system(size: 11.5, weight: .semibold))
+                            }
+                            Button("Kiểm tra") {
+                                viewModel.checkForUpdates(userInitiated: true)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+
+                        Divider()
+
+                        HStack {
                             Text("Cập nhật lần cuối: \(viewModel.snapshot.lastUpdated, style: .time)")
                                 .font(.system(size: 11).monospacedDigit())
                                 .foregroundStyle(.secondary)
@@ -149,6 +215,30 @@ struct AutomationTab: View {
         .onChange(of: viewModel.snapshot.automation) { _, newConfig in
             config = newConfig
         }
+    }
+
+    private var scrollFlipStatusText: String {
+        let u = viewModel.snapshot.utilities
+        if u.mouseScrollFlipBuiltIn {
+            return "Đang chạy tích hợp trong Legion Toolkit (giữ nguyên Trackpad)."
+        }
+        if u.mouseScrollFlipRunning {
+            return "Đang chạy qua LaunchAgent dự phòng (cấp Accessibility để dùng bản tích hợp)."
+        }
+        if u.mouseScrollFlipNeedsAccessibility {
+            return "Cần cấp quyền Accessibility để bật chế độ tích hợp."
+        }
+        return "Đang tắt (chỉ đảo cuộn con lăn chuột rời)."
+    }
+
+    private var updateStatusText: String {
+        if let rel = viewModel.latestRelease {
+            if rel.isUpdateAvailable {
+                return "Có phiên bản mới \(rel.tagName) (hiện tại v\(UpdateChecker.currentVersion))."
+            }
+            return "Bạn đang dùng bản mới nhất (v\(UpdateChecker.currentVersion))."
+        }
+        return "Phiên bản hiện tại: v\(UpdateChecker.currentVersion)."
     }
 
     private func ruleEditor(title: String, icon: String, tint: Color, rule: Binding<PowerAutomationRule>) -> some View {
