@@ -35,6 +35,7 @@ struct LegionMenuBarPopoverView: View {
 
     @ViewBuilder
     private var popoverBody: some View {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             GlassEffectContainer(spacing: 8) {
                 contentStack
@@ -42,6 +43,9 @@ struct LegionMenuBarPopoverView: View {
         } else {
             contentStack
         }
+        #else
+        contentStack
+        #endif
     }
 
     private var contentStack: some View {
@@ -554,6 +558,7 @@ private extension View {
         tint: Color? = nil,
         interactive: Bool = false
     ) -> some View {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             if let tint {
                 if interactive {
@@ -577,5 +582,14 @@ private extension View {
                 shape.stroke(Color.primary.opacity(tint != nil ? 0.25 : 0.08), lineWidth: 0.75)
             )
         }
+        #else
+        self.background(
+            shape.fill(.ultraThinMaterial)
+                .overlay(tint.map { shape.fill($0) })
+        )
+        .overlay(
+            shape.stroke(Color.primary.opacity(tint != nil ? 0.25 : 0.08), lineWidth: 0.75)
+        )
+        #endif
     }
 }
