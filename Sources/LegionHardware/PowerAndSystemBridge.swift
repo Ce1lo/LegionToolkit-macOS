@@ -306,6 +306,11 @@ public final class PowerAndSystemBridge: @unchecked Sendable {
         let caffeinate = caffeinateActive
         lock.unlock()
 
+        let bootLoDPI = UserDefaults.standard.object(forKey: "legion.toolkit.bootLoDPIThenHiDPI") == nil
+            ? true
+            : UserDefaults.standard.bool(forKey: "legion.toolkit.bootLoDPIThenHiDPI")
+        let batterySaver = UserDefaults.standard.bool(forKey: "legion.toolkit.batteryLoDPISaver")
+
         return UtilityStatus(
             mouseScrollFlipInstalled: scrollInstalled,
             mouseScrollFlipRunning: builtInScrollRunning || scrollState.running,
@@ -316,6 +321,8 @@ public final class PowerAndSystemBridge: @unchecked Sendable {
             legionDisplayLastExitCode: displayState.exitCode,
             autoHiDPIEnabled: autoHiDPI,
             preferredHiDPILabel: prefLabel,
+            bootLoDPIThenHiDPI: bootLoDPI,
+            batteryLoDPISaver: batterySaver,
             alc257DaemonRunning: checkAlc257DaemonRunning(),
             caffeinateActive: caffeinate
         )

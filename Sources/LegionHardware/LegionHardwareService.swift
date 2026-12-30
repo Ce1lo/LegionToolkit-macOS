@@ -71,6 +71,8 @@ public final class LegionHardwareService: ObservableObject, LegionHardwareProvid
     public static let autoHiDPIWidthKey = "legion.toolkit.autoHiDPI.width"
     public static let autoHiDPIHeightKey = "legion.toolkit.autoHiDPI.height"
     public static let autoHiDPIHzKey = "legion.toolkit.autoHiDPI.hz"
+    public static let bootLoDPIThenHiDPIKey = "legion.toolkit.bootLoDPIThenHiDPI"
+    public static let batteryLoDPISaverKey = "legion.toolkit.batteryLoDPISaver"
 
     public func startMonitoring() {
         display.restoreColorSync()
@@ -223,12 +225,40 @@ public final class LegionHardwareService: ObservableObject, LegionHardwareProvid
            (target.refreshRate == 0 || cur.refreshRate == target.refreshRate) {
             return
         }
+        let batterySaver = ud.bool(forKey: Self.batteryLoDPISaverKey)
+        if batterySaver, !system.readBatterySnapshot().externalConnected {
+            display.appendWakeLog("autoHiDPI: on battery + batteryLoDPISaver enabled, staying LoDPI")
+            return
+        }
+
+        let bootLoDPIDelay = ud.object(forKey: Self.bootLoDPIThenHiDPIKey) == nil
+            ? true
+            : ud.bool(forKey: Self.bootLoDPIThenHiDPIKey)
+        if bootLoDPIDelay {
+            display.appendWakeLog("autoHiDPI: deferring switch to \(target.width)x\(target.height) @\(target.refreshRate)Hz HiDPI by 1.5s")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                guard let self else { return }
+                let nowAC = self.system.readBatterySnapshot().externalConnected
+                if UserDefaults.standard.bool(forKey: Self.batteryLoDPISaverKey), !nowAC {
+                    return
+                }
+                _ = self.display.switchMode(
+                    width: target.width,
+                    height: target.height,
+                    refreshRate: target.refreshRate > 0 ? target.refreshRate : nil,
+                    hiDPI: true,
+                    persist: false
+                )
+            }
+            return
+        }
+
         _ = display.switchMode(
             width: target.width,
             height: target.height,
             refreshRate: target.refreshRate > 0 ? target.refreshRate : nil,
             hiDPI: true,
-            persist: true
+            persist: false
         )
     }
 
@@ -468,6 +498,29 @@ public final class LegionHardwareService: ObservableObject, LegionHardwareProvid
         }
         if rule.applyPowerLimits {
             _ = setCPUPowerLimits(sustained: rule.sustainedWatts, boost: rule.boostWatts)
+        }
+        applyBatteryLoDPISaverIfNeeded(onAC: onAC)
+    }
+
+    private func applyBatteryLoDPISaverIfNeeded(onAC: Bool) {
+        let ud = UserDefaults.standard
+        guard ud.bool(forKey: Self.batteryLoDPISaverKey) else { return }
+        if !onAC {
+            // Prefer lightweight 1600x900 @60Hz LoDPI; fallback to 2560x1440 @60Hz LoDPI.
+            let res1 = display.switchMode(width: 1600, height: 900, refreshRate: 60, hiDPI: false, persist: false)
+            if !res1.success {
+                _ = display.switchMode(width: 2560, height: 1440, refreshRate: 60, hiDPI: false, persist: false)
+            }
+            display.appendWakeLog("batteryLoDPISaver: switched to LoDPI 60Hz on battery")
+        } else if let target = loadPreferredHiDPITargetFromDefaults() {
+            _ = display.switchMode(
+                width: target.width,
+                height: target.height,
+                refreshRate: target.refreshRate > 0 ? target.refreshRate : nil,
+                hiDPI: true,
+                persist: false
+            )
+            display.appendWakeLog("batteryLoDPISaver: restored \(target.width)x\(target.height) @\(target.refreshRate)Hz HiDPI on AC")
         }
     }
 
@@ -718,6 +771,35 @@ public final class LegionHardwareService: ObservableObject, LegionHardwareProvid
             success: true,
             property: "AutoHiDPI",
             message: enabled ? "Đã bật tự áp dụng HiDPI tích hợp khi đăng nhập & wake." : "Đã tắt tự áp dụng HiDPI tích hợp."
+        ))
+    }
+
+    @discardableResult
+    public func setBootLoDPIThenHiDPI(_ enabled: Bool) -> ControlActionResult {
+        UserDefaults.standard.set(enabled, forKey: Self.bootLoDPIThenHiDPIKey)
+        snapshot.utilities = system.readUtilityStatus()
+        return record(ControlActionResult(
+            success: true,
+            property: "BootLoDPIThenHiDPI",
+            message: enabled
+                ? "Đăng nhập nhẹ ở LoDPI rồi tự chuyển sang HiDPI sau 1.5s."
+                : "Đã tắt trễ LoDPI→HiDPI khi đăng nhập."
+        ))
+    }
+
+    @discardableResult
+    public func setBatteryLoDPISaver(_ enabled: Bool) -> ControlActionResult {
+        UserDefaults.standard.set(enabled, forKey: Self.batteryLoDPISaverKey)
+        snapshot.utilities = system.readUtilityStatus()
+        if enabled {
+            applyBatteryLoDPISaverIfNeeded(onAC: snapshot.battery.externalConnected)
+        }
+        return record(ControlActionResult(
+            success: true,
+            property: "BatteryLoDPISaver",
+            message: enabled
+                ? "Đã bật: dùng pin tự về LoDPI 60Hz, cắm sạc tự về HiDPI."
+                : "Đã tắt chế độ màn nhẹ khi dùng pin."
         ))
     }
 

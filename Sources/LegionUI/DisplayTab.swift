@@ -139,27 +139,67 @@ struct DisplayTab: View {
                     }
                 }
 
-                // Integrated Auto HiDPI Persistence
+                // Integrated Auto HiDPI Persistence & Smart Modes
                 LegionCard(padding: 15) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Tự áp dụng HiDPI tích hợp (Đăng nhập & Wake)")
-                                .font(.system(size: 12.5, weight: .semibold))
-                            Text(
-                                viewModel.snapshot.utilities.autoHiDPIEnabled
-                                ? "Đang lưu: \(viewModel.snapshot.utilities.preferredHiDPILabel.isEmpty ? "Theo chế độ HiDPI hiện tại" : viewModel.snapshot.utilities.preferredHiDPILabel) (không cần LaunchAgent riêng)"
-                                : "Tự lưu và khôi phục chế độ HiDPI khi mở app hoặc thức dậy từ Sleep."
-                            )
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Tự áp dụng HiDPI tích hợp (Đăng nhập & Wake)")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                Text(
+                                    viewModel.snapshot.utilities.autoHiDPIEnabled
+                                    ? "Đang lưu: \(viewModel.snapshot.utilities.preferredHiDPILabel.isEmpty ? "Theo chế độ HiDPI hiện tại" : viewModel.snapshot.utilities.preferredHiDPILabel) (không cần LaunchAgent riêng)"
+                                    : "Tự lưu và khôi phục chế độ HiDPI khi mở app hoặc thức dậy từ Sleep."
+                                )
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Toggle("", isOn: Binding(
+                                get: { viewModel.snapshot.utilities.autoHiDPIEnabled },
+                                set: { viewModel.setAutoHiDPIEnabled($0) }
+                            ))
+                            .toggleStyle(.switch)
+                            .labelsHidden()
                         }
-                        Spacer()
-                        Toggle("", isOn: Binding(
-                            get: { viewModel.snapshot.utilities.autoHiDPIEnabled },
-                            set: { viewModel.setAutoHiDPIEnabled($0) }
-                        ))
-                        .toggleStyle(.switch)
-                        .labelsHidden()
+
+                        Divider()
+
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Đăng nhập ở LoDPI nhẹ rồi tự chuyển sang HiDPI")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                Text("Luôn dùng session mode (không ép permanent HiDPI) và đợi 1.5s sau khi mở app mới bật HiDPI.")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Toggle("", isOn: Binding(
+                                get: { viewModel.snapshot.utilities.bootLoDPIThenHiDPI },
+                                set: { viewModel.setBootLoDPIThenHiDPI($0) }
+                            ))
+                            .toggleStyle(.switch)
+                            .labelsHidden()
+                        }
+
+                        Divider()
+
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Chế độ màn nhẹ khi dùng pin")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                Text("Tự về LoDPI 60Hz khi rút sạc, tự khôi phục HiDPI 165Hz khi cắm sạc.")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Toggle("", isOn: Binding(
+                                get: { viewModel.snapshot.utilities.batteryLoDPISaver },
+                                set: { viewModel.setBatteryLoDPISaver($0) }
+                            ))
+                            .toggleStyle(.switch)
+                            .labelsHidden()
+                        }
                     }
                 }
             }

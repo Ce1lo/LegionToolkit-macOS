@@ -802,6 +802,8 @@ public struct UtilityStatus: Equatable, Sendable {
     public var legionDisplayLastExitCode: Int?
     public var autoHiDPIEnabled: Bool
     public var preferredHiDPILabel: String
+    public var bootLoDPIThenHiDPI: Bool
+    public var batteryLoDPISaver: Bool
     public var alc257DaemonRunning: Bool
     public var caffeinateActive: Bool
 
@@ -815,6 +817,8 @@ public struct UtilityStatus: Equatable, Sendable {
         legionDisplayLastExitCode: Int? = nil,
         autoHiDPIEnabled: Bool = false,
         preferredHiDPILabel: String = "",
+        bootLoDPIThenHiDPI: Bool = true,
+        batteryLoDPISaver: Bool = false,
         alc257DaemonRunning: Bool = false,
         caffeinateActive: Bool = false
     ) {
@@ -827,6 +831,8 @@ public struct UtilityStatus: Equatable, Sendable {
         self.legionDisplayLastExitCode = legionDisplayLastExitCode
         self.autoHiDPIEnabled = autoHiDPIEnabled
         self.preferredHiDPILabel = preferredHiDPILabel
+        self.bootLoDPIThenHiDPI = bootLoDPIThenHiDPI
+        self.batteryLoDPISaver = batteryLoDPISaver
         self.alc257DaemonRunning = alc257DaemonRunning
         self.caffeinateActive = caffeinateActive
     }

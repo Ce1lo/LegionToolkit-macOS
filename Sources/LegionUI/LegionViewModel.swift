@@ -749,6 +749,14 @@ final class LegionViewModel: ObservableObject {
         handle(hardware.setAutoHiDPIEnabled(enabled))
     }
 
+    func setBootLoDPIThenHiDPI(_ enabled: Bool) {
+        handle(hardware.setBootLoDPIThenHiDPI(enabled))
+    }
+
+    func setBatteryLoDPISaver(_ enabled: Bool) {
+        handle(hardware.setBatteryLoDPISaver(enabled))
+    }
+
     func requestScrollFlipAccessibility() {
         hardware.system.scrollFlip.requestAccessibilityPrompt()
         showToast("Đã mở yêu cầu Accessibility — cấp quyền cho Legion Toolkit rồi bật lại công tắc.")
