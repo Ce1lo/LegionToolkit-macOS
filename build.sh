@@ -108,9 +108,18 @@ if [[ -d "$ROOT/Resources/HardwareProfiles" ]]; then
 fi
 printf "APPL????" > "$APP_BUNDLE/Contents/PkgInfo"
 
-# Ad-hoc codesign & verify
-echo "[build] Signing $APP_BUNDLE..."
-codesign --force --deep --sign - "$APP_BUNDLE"
+# Persistent signing identity keeps macOS TCC Input Monitoring bound across rebuilds.
+RESOLVED_SIGN_ID="${SIGN_IDENTITY:-}"
+if [[ -z "$RESOLVED_SIGN_ID" ]]; then
+    if security find-identity -v -p codesigning 2>/dev/null | grep -Fq '"Ce1lo NVDriver Software Signing"'; then
+        RESOLVED_SIGN_ID="Ce1lo NVDriver Software Signing"
+    else
+        RESOLVED_SIGN_ID="-"
+    fi
+fi
+
+echo "[build] Signing $APP_BUNDLE with '$RESOLVED_SIGN_ID'..."
+codesign --force --deep --sign "$RESOLVED_SIGN_ID" "$APP_BUNDLE"
 codesign --verify --deep --strict "$APP_BUNDLE"
 echo "[build] Binary architectures:"
 lipo -info "$FINAL_BIN"
@@ -155,7 +164,7 @@ if [[ "$DO_INSTALL" -eq 1 ]]; then
     sleep 0.4
     rm -rf "$INSTALL_PATH"
     ditto "$APP_BUNDLE" "$INSTALL_PATH"
-    codesign --force --deep --sign - "$INSTALL_PATH"
+    codesign --force --deep --sign "$RESOLVED_SIGN_ID" "$INSTALL_PATH"
     codesign --verify --deep --strict "$INSTALL_PATH"
     echo "[build] Installed: $INSTALL_PATH"
 fi

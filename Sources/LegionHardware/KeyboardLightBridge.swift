@@ -185,32 +185,47 @@ public final class KeyboardLightBridge: @unchecked Sendable {
     }
 
     private func sendRGBReport(to device: IOHIDDevice, mode: KeyboardBacklightMode, brightness: Int, zones: [RGBColorValue]) -> IOReturn {
-        // Real Lenovo 4-Zone RGB 33-byte Report ID 0xCC protocol:
-        // [0]=0xCC, [1]=0x16, [2]=effect (1=Static,3=Breath,4=Wave,6=Smooth), [3]=speed (1..4),
-        // [4]=brightness (0=off,1=low,2=high), [5..16]=4 RGB zones (R,G,B each), [17..32]=0
+        // Matches official LenovoLegionToolkit LENOVO_RGB_KEYBOARD_STATE (33-byte Report ID 0xCC):
+        // [0..1]=0xCC,0x16, [2]=effect (0=Off,1=Static,3=Breath,4=Wave,6=Smooth), [3]=speed (0 for Static, 1..4 otherwise),
+        // [4]=brightness (0=off,1=low,2=high), [5..16]=4 RGB zones (R,G,B each), [17]=padding(0), [18]=WaveLTR, [19]=WaveRTL
         var packet = [UInt8](repeating: 0, count: Self.rgbFeatureReportLength)
         packet[0] = UInt8(Self.rgbFeatureReportID)
         packet[1] = 0x16
         if brightness <= 0 || mode == .off {
-            packet[2] = 0x01
-            packet[3] = 0x01
+            packet[2] = 0x00
+            packet[3] = 0x00
             packet[4] = 0x00
         } else {
-            let effectByte: UInt8
             switch mode {
-            case .off, .staticColor: effectByte = 0x01
-            case .breathing: effectByte = 0x03
-            case .wave: effectByte = 0x04
-            case .smooth: effectByte = 0x06
+            case .off:
+                packet[2] = 0x00
+                packet[3] = 0x00
+            case .staticColor:
+                packet[2] = 0x01
+                packet[3] = 0x00
+            case .breathing:
+                packet[2] = 0x03
+                packet[3] = 0x02
+            case .wave:
+                packet[2] = 0x04
+                packet[3] = 0x02
+                packet[18] = 0x01 // WaveLTR
+            case .smooth:
+                packet[2] = 0x06
+                packet[3] = 0x02
             }
-            packet[2] = effectByte
-            packet[3] = 0x02
             packet[4] = UInt8(min(2, max(1, brightness)))
-            for idx in 0..<4 {
-                let color = zones[idx]
-                packet[5 + idx * 3] = color.r
-                packet[6 + idx * 3] = color.g
-                packet[7 + idx * 3] = color.b
+            if mode == .staticColor || mode == .breathing {
+                for idx in 0..<4 {
+                    let color = zones[idx]
+                    packet[5 + idx * 3] = color.r
+                    packet[6 + idx * 3] = color.g
+                    packet[7 + idx * 3] = color.b
+                }
+            } else {
+                for idx in 5..<17 {
+                    packet[idx] = 0xFF
+                }
             }
         }
         return packet.withUnsafeBufferPointer { ptr -> IOReturn in
@@ -273,12 +288,17 @@ public final class KeyboardLightBridge: @unchecked Sendable {
                 state.rawReportHex = hex
                 state.lastError = nil
                 state.statusMessage = isRGB
-                    ? "Đã kết nối ITE 4-Zone RGB (Report 0xCC · 33 byte)."
+                    ? String(format: "Đã kết nối ITE 4-Zone RGB (%04X:%04X · Report 0xCC 33 byte).", Self.targetVendorID, meta.productID)
                     : String(format: "Phát hiện %@ (%04X:%04X · Report 0x5A 17 byte — không có 0xCC 4-Zone RGB). Dùng điều khiển đèn trắng qua IdeaVPC / Fn+Space.", meta.product, Self.targetVendorID, meta.productID)
             case .failure(let err):
                 state.rawReportHex = nil
-                state.statusMessage = String(format: "Đã mở ITE (%04X:%04X) nhưng đọc report 0x%02X trả về 0x%08x.", Self.targetVendorID, meta.productID, probeID, UInt32(bitPattern: err.code))
                 state.lastError = nil
+                // On 048D:C975, Report 0xCC is typically write-only (LLT only calls SetFeature, never GetFeature).
+                if isRGB {
+                    state.statusMessage = String(format: "Đã kết nối ITE 4-Zone RGB (%04X:%04X · Report 0xCC 33 byte).", Self.targetVendorID, meta.productID)
+                } else {
+                    state.statusMessage = String(format: "Đã mở ITE (%04X:%04X) nhưng đọc report 0x%02X trả về 0x%08x.", Self.targetVendorID, meta.productID, probeID, UInt32(bitPattern: err.code))
+                }
             }
         }
 
