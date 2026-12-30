@@ -6,8 +6,8 @@ import Foundation
 import IOKit
 
 /// Renders a crisp, Retina, color-coded 2-tier MenuBar readout for `NSStatusItem`:
-///   [mode icon]   C 18%    G  8%
-///                 52°      46°
+///   [mode icon]  [cpu icon] 18%   [display icon]  8%
+///                           52°C                  46°C
 /// Automatically adapts neutral colors to Light/Dark Menu Bar appearance.
 final class MenuBarTelemetryRenderer {
     static let shared = MenuBarTelemetryRenderer()
@@ -170,64 +170,133 @@ final class MenuBarTelemetryRenderer {
         let cpuTemp = mgr.cpuTemp
         let gpuTemp = mgr.gpuTemp > 0 ? mgr.gpuTemp : gpuFallbackTemp
 
-        let totalWidth: CGFloat = 104
+        let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 8.5, weight: .semibold)
+        let metricIconColor = dark ? NSColor(white: 0.85, alpha: 0.95) : NSColor(white: 0.25, alpha: 0.95)
+        let metricIconCfg = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .medium)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [metricIconColor]))
+        let cpuSymbol = NSImage(systemSymbolName: "cpu", accessibilityDescription: "CPU")?
+            .withSymbolConfiguration(metricIconCfg)
+        let gpuSymbol = NSImage(systemSymbolName: "display", accessibilityDescription: "GPU")?
+            .withSymbolConfiguration(metricIconCfg)
+
+        let cpuLoadText = cpuLoadPct.map { String(format: "%2d%%", $0) } ?? "--%"
+        let cpuTempText = cpuTemp > 0 ? String(format: "%2d°C", Int(cpuTemp.rounded())) : "--°"
+        let gpuLoadText = gpuLoadPct.map { String(format: "%2d%%", $0) } ?? "--%"
+        let gpuTempText = gpuTemp > 0 ? String(format: "%2d°C", Int(gpuTemp.rounded())) : "--°"
+
+        let textAttrs: [NSAttributedString.Key: Any] = [.font: valueFont]
+        let minTextColW: CGFloat = 23.0
+        let cpuTextW = max(
+            minTextColW,
+            ceil(max(
+                (cpuLoadText as NSString).size(withAttributes: textAttrs).width,
+                (cpuTempText as NSString).size(withAttributes: textAttrs).width
+            ))
+        )
+        let gpuTextW = max(
+            minTextColW,
+            ceil(max(
+                (gpuLoadText as NSString).size(withAttributes: textAttrs).width,
+                (gpuTempText as NSString).size(withAttributes: textAttrs).width
+            ))
+        )
+
+        func scaledIconSize(_ img: NSImage?, targetH: CGFloat, maxW: CGFloat) -> NSSize {
+            guard let img, img.size.height > 0 else { return NSSize(width: 12.0, height: targetH) }
+            let aspect = img.size.width / img.size.height
+            return NSSize(width: min(maxW, targetH * aspect), height: targetH)
+        }
+
+        let modeSymbolName: String
+        let modeTint: NSColor
+        if mode == PowerProfileID.quiet || mode == PowerProfileID.balanced ||
+            mode == PowerProfileID.performance || mode == PowerProfileID.custom {
+            modeSymbolName = ReYogaBrand.controlSymbol("SmartFanMode", value: mode)
+            modeTint = ReYogaBrand.thermalAccentColor(mode) ?? (dark ? .white : .black)
+        } else {
+            modeSymbolName = "bolt.shield.fill"
+            modeTint = NSColor(srgbRed: 0.22, green: 0.74, blue: 0.97, alpha: 1.0)
+        }
+
+        let modeColored = NSImage(systemSymbolName: modeSymbolName, accessibilityDescription: "Legion Toolkit").map { base in
+            let cfg = NSImage.SymbolConfiguration(pointSize: 15.5, weight: .semibold)
+                .applying(NSImage.SymbolConfiguration(paletteColors: [modeTint]))
+            return base.withSymbolConfiguration(cfg) ?? base
+        }
+
+        let modeDrawSize = scaledIconSize(modeColored, targetH: 16.5, maxW: 19.0)
+        let cpuDrawSize = scaledIconSize(cpuSymbol, targetH: 14.5, maxW: 16.5)
+        let gpuDrawSize = scaledIconSize(gpuSymbol, targetH: 14.5, maxW: 16.5)
+
+        let modeX: CGFloat = 2.0
+        let modeGap: CGFloat = 7.0
+        let groupGap: CGFloat = 6.0
+        let iconTextGap: CGFloat = 3.0
+        let cpuX = modeX + modeDrawSize.width + modeGap
+        let gpuX = cpuX + cpuDrawSize.width + iconTextGap + cpuTextW + groupGap
+        let totalWidth = ceil(gpuX + gpuDrawSize.width + iconTextGap + gpuTextW + 2.0)
         let height: CGFloat = 22
         let size = NSSize(width: totalWidth, height: height)
 
         let image = NSImage(size: size, flipped: false) { _ in
             // 1. Active thermal mode icon (tinted)
-            let symbolName: String
-            let tint: NSColor
-            if mode == PowerProfileID.quiet || mode == PowerProfileID.balanced ||
-                mode == PowerProfileID.performance || mode == PowerProfileID.custom {
-                symbolName = ReYogaBrand.controlSymbol("SmartFanMode", value: mode)
-                tint = ReYogaBrand.thermalAccentColor(mode) ?? (dark ? .white : .black)
-            } else {
-                symbolName = "bolt.shield.fill"
-                tint = NSColor(srgbRed: 0.22, green: 0.74, blue: 0.97, alpha: 1.0)
-            }
-
-            if let baseIcon = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Legion Toolkit") {
-                let cfg = NSImage.SymbolConfiguration(pointSize: 12.5, weight: .semibold)
-                    .applying(NSImage.SymbolConfiguration(paletteColors: [tint]))
-                let colored = baseIcon.withSymbolConfiguration(cfg) ?? baseIcon
-                let iconSize = colored.size
-                let aspect = iconSize.height > 0 ? iconSize.width / iconSize.height : 1.0
-                let drawH: CGFloat = 13.5
-                let drawW: CGFloat = min(15.0, drawH * aspect)
-                let iconRect = NSRect(x: 1, y: (height - drawH) / 2, width: drawW, height: drawH)
+            if let colored = modeColored {
+                let iconRect = NSRect(x: modeX, y: (height - modeDrawSize.height) / 2, width: modeDrawSize.width, height: modeDrawSize.height)
                 colored.draw(in: iconRect, from: .zero, operation: .sourceOver, fraction: 1.0)
             }
 
-            let labelFont = NSFont.monospacedSystemFont(ofSize: 7.5, weight: .bold)
-            let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 8.5, weight: .semibold)
-            let labelColor = dark ? NSColor(white: 0.72, alpha: 0.95) : NSColor(white: 0.35, alpha: 0.95)
+            func drawColumn(
+                x: CGFloat,
+                symbol: NSImage?,
+                drawSize: NSSize,
+                loadText: String,
+                loadPct: Int?,
+                tempText: String,
+                tempC: Double,
+                isGPU: Bool
+            ) {
+                if let symbol {
+                    let iconRect = NSRect(x: x, y: (height - drawSize.height) / 2, width: drawSize.width, height: drawSize.height)
+                    symbol.draw(in: iconRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+                }
 
-            func drawColumn(x: CGFloat, tag: String, loadPct: Int?, tempC: Double, isGPU: Bool) {
-                let loadText = loadPct.map { String(format: "%2d%%", $0) } ?? "--%"
-                let tempText = tempC > 0 ? String(format: "%2d°C", Int(tempC.rounded())) : "--°"
+                let textX = x + drawSize.width + iconTextGap
 
-                // Top row: Tag + Load %
-                let topAttr = NSMutableAttributedString(
-                    string: tag,
-                    attributes: [.font: labelFont, .foregroundColor: labelColor]
-                )
-                topAttr.append(NSAttributedString(
+                // Top row: Load %
+                let topAttr = NSAttributedString(
                     string: loadText,
                     attributes: [.font: valueFont, .foregroundColor: self.loadColor(loadPct, isDark: dark)]
-                ))
-                topAttr.draw(at: NSPoint(x: x, y: 10.5))
+                )
+                topAttr.draw(at: NSPoint(x: textX, y: 10.5))
 
-                // Bottom row: Temp aligned under load
+                // Bottom row: Temp aligned directly under load
                 let botAttr = NSAttributedString(
                     string: tempText,
                     attributes: [.font: valueFont, .foregroundColor: self.tempColor(tempC, isGPU: isGPU, isDark: dark)]
                 )
-                botAttr.draw(at: NSPoint(x: x + 6.5, y: 0.5))
+                botAttr.draw(at: NSPoint(x: textX, y: 0.5))
             }
 
-            drawColumn(x: 19, tag: "C", loadPct: self.cpuLoadPct, tempC: cpuTemp, isGPU: false)
-            drawColumn(x: 62, tag: "G", loadPct: self.gpuLoadPct, tempC: gpuTemp, isGPU: true)
+            drawColumn(
+                x: cpuX,
+                symbol: cpuSymbol,
+                drawSize: cpuDrawSize,
+                loadText: cpuLoadText,
+                loadPct: self.cpuLoadPct,
+                tempText: cpuTempText,
+                tempC: cpuTemp,
+                isGPU: false
+            )
+            drawColumn(
+                x: gpuX,
+                symbol: gpuSymbol,
+                drawSize: gpuDrawSize,
+                loadText: gpuLoadText,
+                loadPct: self.gpuLoadPct,
+                tempText: gpuTempText,
+                tempC: gpuTemp,
+                isGPU: true
+            )
             return true
         }
 

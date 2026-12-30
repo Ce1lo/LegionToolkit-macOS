@@ -8,7 +8,7 @@ import SwiftUI
 
 /// Composes application windows, menu-bar controls and the driver connection.
 /// Window and workspace callbacks run on the main thread.
-class AppDelegate: NSObject, NSApplicationDelegate {
+class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     let defaults = ReYogaConstants.userDefaults
     private lazy var driver = DriverConnection(manager: .shared, prepareControls: { [weak self] in
         self?.setupControlsWindow()
@@ -17,6 +17,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var statusItem: NSStatusItem?
     var controlsWindow: NSWindow?
     private var menuPopover: NSPopover?
+    private var popoverGlobalClickMonitor: Any?
+    private var popoverLocalKeyMonitor: Any?
+    private var popoverResignObserver: NSObjectProtocol?
     private var flagsMonitor: Any?
     /// Accessibility or Input Monitoring was missing at launch; see PrivacyRelaunch.
     private var permissionMissingAtLaunch = false
@@ -285,7 +288,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func toggleControlsWindow(_ sender: AnyObject? = nil) {
-        menuPopover?.performClose(nil)
+        closeMenuPopover()
         setupControlsWindow()
 
         guard let window = controlsWindow else {
@@ -299,15 +302,74 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func stopPopoverDismissMonitors() {
+        if let monitor = popoverGlobalClickMonitor {
+            NSEvent.removeMonitor(monitor)
+            popoverGlobalClickMonitor = nil
+        }
+        if let monitor = popoverLocalKeyMonitor {
+            NSEvent.removeMonitor(monitor)
+            popoverLocalKeyMonitor = nil
+        }
+        if let observer = popoverResignObserver {
+            NotificationCenter.default.removeObserver(observer)
+            popoverResignObserver = nil
+        }
+    }
+
+    private func startPopoverDismissMonitors() {
+        stopPopoverDismissMonitors()
+        popoverGlobalClickMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        ) { [weak self] _ in
+            self?.closeMenuPopover()
+        }
+        popoverLocalKeyMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.keyDown, .leftMouseDown, .rightMouseDown]
+        ) { [weak self] event in
+            if event.type == .keyDown && event.keyCode == 53 {
+                self?.closeMenuPopover()
+                return nil
+            }
+            if event.type == .leftMouseDown || event.type == .rightMouseDown {
+                if let popover = self?.menuPopover, popover.isShown {
+                    let popWin = popover.contentViewController?.view.window
+                    let btnWin = self?.statusItem?.button?.window
+                    if event.window !== popWin && event.window !== btnWin {
+                        self?.closeMenuPopover()
+                    }
+                }
+            }
+            return event
+        }
+        popoverResignObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.closeMenuPopover()
+        }
+    }
+
+    private func closeMenuPopover() {
+        menuPopover?.performClose(nil)
+        stopPopoverDismissMonitors()
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        stopPopoverDismissMonitors()
+    }
+
     private func toggleMenuPopover(relativeTo button: NSStatusBarButton) {
         if menuPopover == nil {
             let popover = NSPopover()
             popover.behavior = .transient
             popover.animates = true
+            popover.delegate = self
             let view = LegionMenuBarPopoverView(
                 manager: HardwareManager.shared,
                 openDashboard: { [weak self] in
-                    self?.menuPopover?.performClose(nil)
+                    self?.closeMenuPopover()
                     self?.showControlsWindow()
                 },
                 quitApp: {
@@ -315,26 +377,36 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             )
             let host = NSHostingController(rootView: view)
+            host.sizingOptions = .preferredContentSize
             popover.contentViewController = host
             menuPopover = popover
         }
         guard let popover = menuPopover else { return }
         if popover.isShown {
-            popover.performClose(nil)
+            closeMenuPopover()
         } else {
             HardwareManager.shared.refreshAll()
             DisplayManager.shared.refresh()
             AMDZenPMManager.shared.refresh()
             SystemUtilitiesManager.shared.refreshLaunchAgentStatus()
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            if let host = popover.contentViewController as? NSHostingController<LegionMenuBarPopoverView> {
+                host.view.layoutSubtreeIfNeeded()
+                let fit = host.view.fittingSize
+                if fit.width > 0 && fit.height > 0 {
+                    popover.contentSize = fit
+                }
+            }
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .maxY)
+            popover.contentViewController?.view.window?.makeKey()
             NSApp.activate(ignoringOtherApps: true)
+            startPopoverDismissMonitors()
         }
     }
 
     @objc func openControlsWindow(_ sender: AnyObject?) {
         if let button = statusItem?.button {
             if NSApp.currentEvent?.type == .rightMouseUp {
-                menuPopover?.performClose(nil)
+                closeMenuPopover()
                 quickMenu.show(for: button)
                 return
             }

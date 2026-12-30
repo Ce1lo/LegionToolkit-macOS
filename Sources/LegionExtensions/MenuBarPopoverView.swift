@@ -36,6 +36,7 @@ struct LegionMenuBarPopoverView: View {
         }
         .padding(14)
         .frame(width: 364)
+        .fixedSize(horizontal: false, vertical: true)
         .onAppear {
             manager.refreshAll()
             display.refresh()
