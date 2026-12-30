@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "Legion Toolkit";
+"NSAppleEventsUsageDescription" = "Legion Toolkit 使用自动化来执行您配置的系统与应用操作。";
+"NSBluetoothAlwaysUsageDescription" = "按下硬件快捷键时，Legion Toolkit 会切换蓝牙。";

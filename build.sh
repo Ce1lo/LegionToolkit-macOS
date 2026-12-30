@@ -7,9 +7,12 @@ BUILD_DIR="$ROOT/build"
 APP_BUNDLE="$BUILD_DIR/$APP_NAME.app"
 INSTALL_PATH="/Applications/$APP_NAME.app"
 ICON_PATH="$ROOT/Resources/AppIcon.icns"
-VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$ROOT/Resources/Info.plist" 2>/dev/null || echo "1.0.0")"
+BRIDGING_HEADER="$ROOT/Sources/Bridging/ReYogaSMC-Bridging-Header.h"
+STORAGE_M="$ROOT/Sources/Bridging/StorageTemperatureReader.m"
+FAN_AUTH_M="$ROOT/Sources/Bridging/FanAuthorizationClient.m"
+VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$ROOT/Resources/Info.plist" 2>/dev/null || echo "2.0.0")"
 
-ARCH="universal"
+ARCH="x86_64"
 MIN_MACOS="14.0"
 DO_INSTALL=0
 DO_ZIP=0
@@ -17,7 +20,7 @@ DO_ZIP=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --arch)
-            ARCH="${2:-universal}"
+            ARCH="${2:-x86_64}"
             shift 2
             ;;
         --min-macos)
@@ -50,42 +53,64 @@ case "$ARCH" in
         ;;
 esac
 
-# Ensure icon exists
 if [[ ! -f "$ICON_PATH" ]]; then
     echo "[build] Generating AppIcon.icns..."
     swift "$ROOT/scripts/generate_icon.swift" "$ICON_PATH"
 fi
 
 rm -rf "$BUILD_DIR"
-mkdir -p "$BUILD_DIR/slices" "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
+mkdir -p "$BUILD_DIR/slices" "$BUILD_DIR/obj" "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 
-# Gather Swift sources
 SWIFT_FILES=()
 while IFS= read -r -d '' f; do
     SWIFT_FILES+=("$f")
 done < <(find "$ROOT/Sources" -name '*.swift' -print0 | sort -z)
 
 FRAMEWORKS=(
-    -framework SwiftUI
     -framework AppKit
-    -framework Combine
-    -framework Foundation
-    -framework IOKit
-    -framework CoreGraphics
-    -framework Metal
     -framework ApplicationServices
+    -framework AudioToolbox
+    -framework Carbon
+    -framework Combine
+    -framework CoreAudio
+    -framework CoreFoundation
+    -framework CoreGraphics
+    -framework CoreWLAN
+    -framework CryptoKit
+    -framework Foundation
+    -framework IOBluetooth
+    -framework IOKit
+    -framework Metal
+    -framework Security
+    -framework ServiceManagement
+    -framework SwiftUI
+    -framework SystemConfiguration
     -framework UniformTypeIdentifiers
 )
 
 SLICE_BINS=()
 for a in "${ARCHES[@]}"; do
     TARGET="${a}-apple-macosx${MIN_MACOS}"
+    OBJ_FILE="$BUILD_DIR/obj/StorageTemperatureReader-${a}.o"
+    FAN_OBJ_FILE="$BUILD_DIR/obj/FanAuthorizationClient-${a}.o"
+    echo "[build] Compiling Bridging ObjC sources (${TARGET})..."
+    clang -O2 -fobjc-arc -c -arch "$a" -mmacosx-version-min="$MIN_MACOS" \
+        -I"$ROOT/Sources/Bridging" \
+        "$STORAGE_M" -o "$OBJ_FILE"
+    clang -O2 -fobjc-arc -c -arch "$a" -mmacosx-version-min="$MIN_MACOS" \
+        -I"$ROOT/Sources/Bridging" \
+        "$FAN_AUTH_M" -o "$FAN_OBJ_FILE"
+
     OUT_BIN="$BUILD_DIR/slices/${APP_NAME}-${a}"
     echo "[build] Compiling ${#SWIFT_FILES[@]} Swift files (release, ${TARGET})..."
     swiftc -O -parse-as-library -whole-module-optimization \
         -target "$TARGET" \
         -swift-version 5 \
+        -import-objc-header "$BRIDGING_HEADER" \
+        -I"$ROOT/Sources/Bridging" \
         "${FRAMEWORKS[@]}" \
+        "$OBJ_FILE" \
+        "$FAN_OBJ_FILE" \
         "${SWIFT_FILES[@]}" \
         -o "$OUT_BIN"
     SLICE_BINS+=("$OUT_BIN")
@@ -100,15 +125,29 @@ else
 fi
 chmod +x "$FINAL_BIN"
 
-# Copy metadata, icon & hardware profiles
+# Bundle metadata, icons, OSD PDFs, hardware profiles, localizations, and GPLv2 notices
 cp "$ROOT/Resources/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
 cp "$ICON_PATH" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
+if [[ -d "$ROOT/Resources/OSD" ]]; then
+    cp "$ROOT/Resources/OSD/"*.pdf "$APP_BUNDLE/Contents/Resources/" 2>/dev/null || true
+fi
 if [[ -d "$ROOT/Resources/HardwareProfiles" ]]; then
     cp -R "$ROOT/Resources/HardwareProfiles" "$APP_BUNDLE/Contents/Resources/HardwareProfiles"
 fi
+if [[ -d "$ROOT/Resources/Localizations" ]]; then
+    cp -R "$ROOT/Resources/Localizations/"*.lproj "$APP_BUNDLE/Contents/Resources/" 2>/dev/null || true
+fi
+[[ -f "$ROOT/LICENSE" ]] && cp "$ROOT/LICENSE" "$APP_BUNDLE/Contents/Resources/LICENSE"
+[[ -f "$ROOT/THIRD_PARTY_NOTICES.md" ]] && cp "$ROOT/THIRD_PARTY_NOTICES.md" "$APP_BUNDLE/Contents/Resources/THIRD_PARTY_NOTICES.md"
 printf "APPL????" > "$APP_BUNDLE/Contents/PkgInfo"
 
-# Persistent signing identity keeps macOS TCC Input Monitoring bound across rebuilds.
+# Unlock local signing keychain silently if present and locked
+SIGN_KC="/Users/orywt/Library/Keychains/nvdriver-signing.keychain-db"
+if [[ -f "$SIGN_KC" && -n "${SIGN_KC_PASSWORD:-}" ]]; then
+    security unlock-keychain -p "$SIGN_KC_PASSWORD" "$SIGN_KC" 2>/dev/null || true
+fi
+
+# Persistent signing identity keeps macOS TCC permissions bound across rebuilds.
 RESOLVED_SIGN_ID="${SIGN_IDENTITY:-}"
 if [[ -z "$RESOLVED_SIGN_ID" ]]; then
     if security find-identity -v -p codesigning 2>/dev/null | grep -Fq '"Ce1lo NVDriver Software Signing"'; then
@@ -124,7 +163,6 @@ codesign --verify --deep --strict "$APP_BUNDLE"
 echo "[build] Binary architectures:"
 lipo -info "$FINAL_BIN"
 
-# Build optional universal zenpm-ctl helper when packaging release zip
 if [[ "$DO_ZIP" -eq 1 ]]; then
     CLANG_ARCH_FLAGS=()
     for a in "${ARCHES[@]}"; do

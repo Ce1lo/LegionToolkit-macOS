@@ -11,7 +11,7 @@
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>io.github.ce1lo.legion-toolkit</string>
+	<string>com.ce1lo.LegionToolkit</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
@@ -19,9 +19,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.2.2</string>
+	<string>2.0.0</string>
 	<key>CFBundleVersion</key>
-	<string>5</string>
+	<string>200</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>
@@ -36,7 +36,15 @@
 	<false/>
 	<key>NSSupportsSuddenTermination</key>
 	<false/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Legion Toolkit uses automation to run the system and application actions you configure.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Legion Toolkit toggles Bluetooth when the hardware hotkey is pressed.</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>Copyright © 2026 Ce1lo. MIT License.</string>
+	<string>Copyright © 2020-2024 Zhen and YogaSMC contributors. Copyright © 2026 hoaug-tran (ReYogaSMC). Copyright © 2026 Ce1lo (Legion Toolkit). GPL-2.0-only.</string>
+	<key>ReYogaMaintainer</key>
+	<string>Ce1lo (based on ReYogaSMC by hoaug-tran)</string>
+	<key>ReYogaRepositoryURL</key>
+	<string>https://github.com/Ce1lo/LegionToolkit-macOS</string>
 </dict>
 </plist>

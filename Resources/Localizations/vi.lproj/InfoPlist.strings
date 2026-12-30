@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "Legion Toolkit";
+"NSAppleEventsUsageDescription" = "Legion Toolkit cần quyền tự động hoá để thực hiện các thao tác hệ thống và ứng dụng bạn đã cấu hình.";
+"NSBluetoothAlwaysUsageDescription" = "Legion Toolkit cần quyền Bluetooth để bật hoặc tắt Bluetooth khi bạn nhấn phím tắt phần cứng.";

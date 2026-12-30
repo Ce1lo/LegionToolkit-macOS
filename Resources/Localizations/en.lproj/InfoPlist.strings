@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "Legion Toolkit";
+"NSAppleEventsUsageDescription" = "Legion Toolkit uses automation to run the system and application actions you configure.";
+"NSBluetoothAlwaysUsageDescription" = "Legion Toolkit toggles Bluetooth when the hardware hotkey is pressed.";
