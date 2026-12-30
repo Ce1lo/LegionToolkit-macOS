@@ -118,11 +118,20 @@ struct DriverRelease: Equatable {
             return .incompatible(app: app, driver: nil)
         }
 
+        guard let driverRelease = DriverRelease(driver) else {
+            return .incompatible(app: app, driver: driver)
+        }
+
+        // Legion Toolkit versions independently from ReYogaSMC.kext; accept any ReYogaSMC 2.2+ driver.
+        if driverRelease.major == 2 && driverRelease.minor >= 2 {
+            return .matched
+        }
+
         guard driver != app else {
             return .matched
         }
 
-        guard let appRelease = DriverRelease(app), let driverRelease = DriverRelease(driver),
+        guard let appRelease = DriverRelease(app),
               let distance = appRelease.distance(to: driverRelease) else {
             return .incompatible(app: app, driver: driver)
         }
