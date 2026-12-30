@@ -73,6 +73,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem?.button?.image = ReYogaBrand.menuImage()
         statusItem?.button?.title = ""
         statusItem?.button?.toolTip = localizedMessage("Legion Toolkit. Right-click for readings and power profiles.")
+        MenuBarTelemetryRenderer.shared.refreshNow()
         HardwareManager.shared.restoreAfterWake()
     }
 
@@ -217,6 +218,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
         #endif
         let shutdownStart = ProcessInfo.processInfo.systemUptime
+        MenuBarTelemetryRenderer.shared.stop()
         SystemUtilitiesManager.shared.stop()
         HardwareManager.shared.shutdown()
         ReYogaDiagnostics.shared.record("app_terminating", [
@@ -279,6 +281,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem?.button?.title = ""
         statusItem?.button?.toolTip = localizedMessage("Legion Toolkit. Click for quick controls, right-click for menu.")
         statusItem?.button?.setAccessibilityLabel("Legion Toolkit")
+        MenuBarTelemetryRenderer.shared.attach(to: statusItem)
     }
 
     @objc func toggleControlsWindow(_ sender: AnyObject? = nil) {
