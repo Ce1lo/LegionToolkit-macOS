@@ -23,7 +23,9 @@ enum HardwareFeedbackPresenter {
                     "Power Profile: %@",
                     localizedMessage(controlValueLabel("SmartFanMode", target: mode))
                 ),
-                symbol: ReYogaBrand.controlSymbol("SmartFanMode", value: mode)
+                duration: 1400,
+                symbol: ReYogaBrand.controlSymbol("SmartFanMode", value: mode),
+                accentColor: ReYogaBrand.thermalAccentColor(mode)
             )
         case .curveRejected(let reason):
             showOSDRaw(reason, symbol: warningSymbol)
@@ -32,7 +34,8 @@ enum HardwareFeedbackPresenter {
             showOSDRaw(
                 localizedMessage("%@: %@", localizedMessage(title), localizedMessage(value)),
                 duration: failure == nil ? 1500 : 3000,
-                symbol: failure == nil ? ReYogaBrand.controlSymbol(key, value: target) : failureSymbol
+                symbol: failure == nil ? ReYogaBrand.controlSymbol(key, value: target) : failureSymbol,
+                accentColor: (failure == nil && key == "SmartFanMode") ? ReYogaBrand.thermalAccentColor(target) : nil
             )
         case .logoUnavailable(let reason):
             showOSDRaw(reason, symbol: warningSymbol)

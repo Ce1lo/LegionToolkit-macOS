@@ -5,21 +5,20 @@ import Combine
 import CoreGraphics
 import Foundation
 
-/// Native discrete-wheel scroll inverter (`CGEventTap`) leaving trackpad / Magic Mouse continuous scroll untouched,
-/// plus `caffeinate -di` anti-sleep toggle and lifecycle coordination for all LegionToolkit extensions.
+/// Hybrid external mouse scroll inverter (native `CGEventTap` with `com.local.mouse-scroll-flip`
+/// LaunchAgent fallback so scroll flip works without double-inverting or requiring extra TCC prompts),
+/// plus `caffeinate -di` anti-sleep toggle and lifecycle coordination for Legion Toolkit extensions.
 final class SystemUtilitiesManager: ObservableObject {
     static let shared = SystemUtilitiesManager()
     static let scrollFlipDefaultsKey = "legion.toolkit.scrollFlipEnabled"
+    static let mouseScrollFlipLabel = "com.local.mouse-scroll-flip"
 
     @Published private(set) var scrollFlipRunning = false
+    @Published private(set) var launchAgentInstalled = false
+    @Published private(set) var launchAgentRunning = false
     @Published var scrollFlipEnabled: Bool {
         didSet {
             UserDefaults.standard.set(scrollFlipEnabled, forKey: Self.scrollFlipDefaultsKey)
-            if scrollFlipEnabled {
-                _ = startScrollFlip()
-            } else {
-                stopScrollFlip()
-            }
         }
     }
     @Published private(set) var caffeinateActive = false
@@ -34,16 +33,105 @@ final class SystemUtilitiesManager: ObservableObject {
 
     private init() {
         scrollFlipEnabled = UserDefaults.standard.bool(forKey: Self.scrollFlipDefaultsKey)
+        refreshLaunchAgentStatus()
     }
 
     var accessibilityGranted: Bool {
         AXIsProcessTrusted()
     }
 
-    func start() {
-        if scrollFlipEnabled {
-            _ = startScrollFlip()
+    var isAnyScrollFlipActive: Bool {
+        scrollFlipRunning || launchAgentRunning
+    }
+
+    var scrollFlipModeBadge: String {
+        if scrollFlipRunning {
+            return "Native"
         }
+        if launchAgentRunning {
+            return "LaunchAgent"
+        }
+        return "Đã tắt"
+    }
+
+    var scrollFlipStatusText: String {
+        if scrollFlipRunning {
+            return "Đang chạy trực tiếp qua CGEventTap (giữ nguyên trackpad)."
+        }
+        if launchAgentRunning {
+            return "Đang chạy qua LaunchAgent dự phòng (com.local.mouse-scroll-flip)."
+        }
+        if !accessibilityGranted && launchAgentInstalled {
+            return "Sẵn sàng dùng LaunchAgent dự phòng (không cần cấp thêm Accessibility)."
+        }
+        if !accessibilityGranted {
+            return "Cần cấp quyền Accessibility để bật đảo cuộn chuột ngoài."
+        }
+        return "Đã tắt."
+    }
+
+    private func scrollFlipPlistURL() -> URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/LaunchAgents/\(Self.mouseScrollFlipLabel).plist")
+    }
+
+    func refreshLaunchAgentStatus() {
+        let installed = FileManager.default.fileExists(atPath: scrollFlipPlistURL().path)
+        let running = queryLaunchAgentRunning(label: Self.mouseScrollFlipLabel)
+        DispatchQueue.main.async {
+            self.launchAgentInstalled = installed
+            self.launchAgentRunning = running
+        }
+    }
+
+    private func queryLaunchAgentRunning(label: String) -> Bool {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        proc.arguments = ["list", label]
+        let outPipe = Pipe()
+        proc.standardOutput = outPipe
+        proc.standardError = Pipe()
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+        } catch {
+            return false
+        }
+        guard proc.terminationStatus == 0 else { return false }
+        let text = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        return text.contains("\"PID\"")
+    }
+
+    @discardableResult
+    private func runLaunchctl(_ args: [String]) -> Bool {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        proc.arguments = args
+        proc.standardOutput = Pipe()
+        proc.standardError = Pipe()
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+            return proc.terminationStatus == 0
+        } catch {
+            return false
+        }
+    }
+
+    func start() {
+        refreshLaunchAgentStatus()
+        // Sync initial state without double-inverting.
+        let agentRunning = queryLaunchAgentRunning(label: Self.mouseScrollFlipLabel)
+        if agentRunning {
+            stopScrollFlip()
+            DispatchQueue.main.async {
+                self.launchAgentRunning = true
+                self.scrollFlipEnabled = true
+            }
+        } else if scrollFlipEnabled {
+            setScrollFlipEnabled(true)
+        }
+
         DisplayManager.shared.applyBootLoDPIDelayIfNeeded()
         AMDZenPMManager.shared.startPolling()
 
@@ -68,6 +156,7 @@ final class SystemUtilitiesManager: ObservableObject {
     }
 
     func stop() {
+        // Leave LaunchAgent state alone on app quit (only tear down in-process CGEventTap & caffeinate).
         stopScrollFlip()
         stopCaffeinate()
         AMDZenPMManager.shared.stopPolling()
@@ -79,6 +168,7 @@ final class SystemUtilitiesManager: ObservableObject {
     @objc private func handleWake() {
         DisplayManager.shared.restoreAfterWake()
         AMDZenPMManager.shared.refresh()
+        refreshLaunchAgentStatus()
     }
 
     func requestAccessibility() {
@@ -87,7 +177,55 @@ final class SystemUtilitiesManager: ObservableObject {
     }
 
     func toggleScrollFlip() {
-        scrollFlipEnabled.toggle()
+        setScrollFlipEnabled(!isAnyScrollFlipActive)
+    }
+
+    /// Hybrid enable/disable — never runs both CGEventTap and LaunchAgent at the same time.
+    func setScrollFlipEnabled(_ enabled: Bool) {
+        let plistURL = scrollFlipPlistURL()
+        let plistExists = FileManager.default.fileExists(atPath: plistURL.path)
+
+        if enabled {
+            scrollFlipEnabled = true
+            if AXIsProcessTrusted() {
+                // Prefer native CGEventTap; unload fallback agent first to avoid double-inversion.
+                if queryLaunchAgentRunning(label: Self.mouseScrollFlipLabel) {
+                    _ = runLaunchctl(["unload", "-w", plistURL.path])
+                }
+                let ok = startScrollFlip()
+                refreshLaunchAgentStatus()
+                if ok {
+                    lastStatus = "Đã bật đảo cuộn chuột ngoài (Native)."
+                    return
+                }
+            }
+            if plistExists {
+                stopScrollFlip()
+                let loaded = runLaunchctl(["load", "-w", plistURL.path])
+                let running = queryLaunchAgentRunning(label: Self.mouseScrollFlipLabel)
+                DispatchQueue.main.async {
+                    self.launchAgentInstalled = true
+                    self.launchAgentRunning = running || loaded
+                    self.lastStatus = (running || loaded)
+                        ? "Đã bật đảo cuộn qua LaunchAgent dự phòng."
+                        : "Không thể nạp com.local.mouse-scroll-flip.plist."
+                }
+            } else {
+                requestAccessibility()
+                DispatchQueue.main.async {
+                    self.scrollFlipEnabled = false
+                    self.lastStatus = "Cần cấp quyền Accessibility để đảo cuộn chuột ngoài."
+                }
+            }
+        } else {
+            scrollFlipEnabled = false
+            stopScrollFlip()
+            if plistExists {
+                _ = runLaunchctl(["unload", "-w", plistURL.path])
+            }
+            refreshLaunchAgentStatus()
+            lastStatus = "Đã tắt đảo cuộn chuột ngoài."
+        }
     }
 
     @discardableResult
@@ -98,7 +236,6 @@ final class SystemUtilitiesManager: ObservableObject {
         guard AXIsProcessTrusted() else {
             DispatchQueue.main.async {
                 self.scrollFlipRunning = false
-                self.lastStatus = "Cần cấp quyền Accessibility để đảo cuộn chuột ngoài."
             }
             return false
         }
@@ -124,7 +261,6 @@ final class SystemUtilitiesManager: ObservableObject {
         runLoopSource = source
         DispatchQueue.main.async {
             self.scrollFlipRunning = true
-            self.lastStatus = "Đang đảo cuộn chuột ngoài."
         }
         return true
     }

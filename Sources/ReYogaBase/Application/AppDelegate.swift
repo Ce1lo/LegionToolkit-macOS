@@ -16,6 +16,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     var statusItem: NSStatusItem?
     var controlsWindow: NSWindow?
+    private var menuPopover: NSPopover?
     private var flagsMonitor: Any?
     /// Accessibility or Input Monitoring was missing at launch; see PrivacyRelaunch.
     private var permissionMissingAtLaunch = false
@@ -276,11 +277,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem?.button?.image = ReYogaBrand.menuImage()
         statusItem?.button?.title = ""
-        statusItem?.button?.toolTip = localizedMessage("Legion Toolkit. Right-click for readings and power profiles.")
-        statusItem?.button?.setAccessibilityLabel("ReYogaSMC")
+        statusItem?.button?.toolTip = localizedMessage("Legion Toolkit. Click for quick controls, right-click for menu.")
+        statusItem?.button?.setAccessibilityLabel("Legion Toolkit")
     }
 
     @objc func toggleControlsWindow(_ sender: AnyObject? = nil) {
+        menuPopover?.performClose(nil)
         setupControlsWindow()
 
         guard let window = controlsWindow else {
@@ -294,11 +296,49 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc func openControlsWindow(_ sender: AnyObject?) {
-        if NSApp.currentEvent?.type == .rightMouseUp, let button = statusItem?.button {
-            quickMenu.show(for: button)
+    private func toggleMenuPopover(relativeTo button: NSStatusBarButton) {
+        if menuPopover == nil {
+            let popover = NSPopover()
+            popover.behavior = .transient
+            popover.animates = true
+            let view = LegionMenuBarPopoverView(
+                manager: HardwareManager.shared,
+                openDashboard: { [weak self] in
+                    self?.menuPopover?.performClose(nil)
+                    self?.showControlsWindow()
+                },
+                quitApp: {
+                    NSApp.terminate(nil)
+                }
+            )
+            let host = NSHostingController(rootView: view)
+            popover.contentViewController = host
+            menuPopover = popover
+        }
+        guard let popover = menuPopover else { return }
+        if popover.isShown {
+            popover.performClose(nil)
+        } else {
+            HardwareManager.shared.refreshAll()
+            DisplayManager.shared.refresh()
+            AMDZenPMManager.shared.refresh()
+            SystemUtilitiesManager.shared.refreshLaunchAgentStatus()
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
 
-            return
+    @objc func openControlsWindow(_ sender: AnyObject?) {
+        if let button = statusItem?.button {
+            if NSApp.currentEvent?.type == .rightMouseUp {
+                menuPopover?.performClose(nil)
+                quickMenu.show(for: button)
+                return
+            }
+            if sender === button {
+                toggleMenuPopover(relativeTo: button)
+                return
+            }
         }
 
         toggleControlsWindow(sender)
@@ -321,7 +361,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         )
         // Like Finder and System Settings, the sidebar runs up under the window buttons.
         // The title stays set for Mission Control and the Window menu.
-        window.title = "ReYogaSMC"
+        window.title = "Legion Toolkit"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none

@@ -36,6 +36,9 @@ enum ReYogaBrand {
 
     static func controlSymbol(_ key: String, value: Int) -> String {
         if key == "SmartFanMode" {
+            if value == PowerProfileID.custom {
+                return "slider.horizontal.3"
+            }
             return value == 1 ? "leaf.fill" : value == 3 ? "flame.fill" : "speedometer"
         }
 
@@ -63,6 +66,21 @@ enum ReYogaBrand {
             "Fan1TargetRPM": "wind",
             "Fan2TargetRPM": "wind"
         ][key] ?? "gearshape"
+    }
+
+    static func thermalAccentColor(_ mode: Int) -> NSColor? {
+        switch mode {
+        case PowerProfileID.quiet:
+            return NSColor(srgbRed: 0.22, green: 0.74, blue: 0.97, alpha: 1.0) // Sky Blue
+        case PowerProfileID.balanced:
+            return NSColor(srgbRed: 0.20, green: 0.83, blue: 0.60, alpha: 1.0) // Emerald/Teal
+        case PowerProfileID.performance:
+            return NSColor(srgbRed: 0.94, green: 0.27, blue: 0.27, alpha: 1.0) // Crimson Red
+        case PowerProfileID.custom:
+            return NSColor(srgbRed: 0.66, green: 0.33, blue: 0.97, alpha: 1.0) // Vivid Purple
+        default:
+            return nil
+        }
     }
 
     static func eventSymbol(_ name: String) -> String? {

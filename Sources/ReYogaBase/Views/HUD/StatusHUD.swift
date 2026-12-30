@@ -9,6 +9,7 @@ import os.log
 final class HUDContentView: NSView {
     let title = NSTextField(labelWithString: "")
     let detail = NSTextField(wrappingLabelWithString: "")
+    let iconBadge = NSView()
     let icon = NSImageView()
     private let surface: NSView
     private let material: NSVisualEffectView?
@@ -52,32 +53,56 @@ final class HUDContentView: NSView {
         title.lineBreakMode = .byTruncatingTail
         detail.font = .systemFont(ofSize: 12)
         detail.textColor = .secondaryLabelColor
+        iconBadge.wantsLayer = true
+        iconBadge.layer?.cornerRadius = 10
+        iconBadge.layer?.masksToBounds = true
         icon.imageScaling = .scaleProportionallyUpOrDown
         icon.contentTintColor = .labelColor
         content.addSubview(title)
         content.addSubview(detail)
-        content.addSubview(icon)
+        content.addSubview(iconBadge)
+        iconBadge.addSubview(icon)
+        surface.wantsLayer = true
+        surface.layer?.cornerRadius = 18
+        surface.layer?.masksToBounds = true
     }
 
     required init?(coder: NSCoder) {
         nil
     }
 
-    func configure(prompt: String, image: NSImage?) -> NSSize {
+    func configure(prompt: String, image: NSImage?, accentColor: NSColor? = nil) -> NSSize {
         let prompt = localizedMessage(prompt)
         let pieces = prompt.split(separator: ":", maxSplits: 1)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         let twoLines = pieces.count == 2 && pieces[0].count <= 40
-        let leading: CGFloat = image == nil ? 16 : 56
+        let leading: CGFloat = image == nil ? 16 : 64
         let promptWidth = (prompt as NSString).size(withAttributes: [.font: title.font!]).width
         let longMessage = !twoLines && (prompt.count > 42 || promptWidth > 360 - leading - 16)
         let hasDetail = twoLines || longMessage
 
-        title.stringValue = twoLines ? pieces[0] : longMessage ? "ReYogaSMC" : prompt
+        title.stringValue = twoLines ? pieces[0] : longMessage ? "Legion Toolkit" : prompt
         detail.stringValue = twoLines ? pieces[1] : longMessage ? prompt : ""
         detail.isHidden = !hasDetail
         icon.image = image
         icon.isHidden = image == nil
+        iconBadge.isHidden = image == nil
+
+        if let accent = accentColor {
+            icon.contentTintColor = accent
+            detail.textColor = accent
+            iconBadge.layer?.backgroundColor = accent.withAlphaComponent(0.20).cgColor
+            iconBadge.layer?.borderColor = accent.withAlphaComponent(0.55).cgColor
+            iconBadge.layer?.borderWidth = 1.0
+            surface.layer?.borderColor = accent.withAlphaComponent(0.45).cgColor
+            surface.layer?.borderWidth = 1.0
+        } else {
+            icon.contentTintColor = .labelColor
+            detail.textColor = .secondaryLabelColor
+            iconBadge.layer?.backgroundColor = NSColor.clear.cgColor
+            iconBadge.layer?.borderWidth = 0
+            surface.layer?.borderWidth = 0
+        }
 
         let preferred = max(title.attributedStringValue.size().width, detail.attributedStringValue.size().width)
         let width = min(360, max(240, preferred + leading + 20))
@@ -87,7 +112,7 @@ final class HUDContentView: NSView {
             attributes: [.font: detail.font!]
         ).height)) : 0
         let textHeight: CGFloat = 18 + (hasDetail ? secondaryHeight + 3 : 0)
-        let size = NSSize(width: width, height: max(56, textHeight + 28))
+        let size = NSSize(width: width, height: max(60, textHeight + 28))
 
         frame.size = size
         surface.frame = bounds
@@ -95,7 +120,8 @@ final class HUDContentView: NSView {
         let y = (size.height - textHeight) / 2
         title.frame = NSRect(x: leading, y: y + textHeight - 18, width: textWidth, height: 18)
         detail.frame = NSRect(x: leading, y: y, width: textWidth, height: secondaryHeight)
-        icon.frame = NSRect(x: 16, y: (size.height - 28) / 2, width: 28, height: 28)
+        iconBadge.frame = NSRect(x: 14, y: (size.height - 38) / 2, width: 38, height: 38)
+        icon.frame = NSRect(x: 7, y: 7, width: 24, height: 24)
 
         if let material = material {
             material.maskImage = NSImage(size: size, flipped: false) { rect in
@@ -119,7 +145,7 @@ private final class StatusHUD {
     private var dismiss: DispatchWorkItem?
     private var generation = 0
 
-    func show(_ prompt: String, imagePath: NSString?, duration: UInt32, symbol: String?) {
+    func show(_ prompt: String, imagePath: NSString?, duration: UInt32, symbol: String?, accentColor: NSColor? = nil) {
         dismiss?.cancel()
         generation += 1
         let current = generation
@@ -182,7 +208,7 @@ private final class StatusHUD {
             image = ReYogaBrand.menuImage(size: 28)
         }
 
-        let size = content.configure(prompt: prompt, image: image)
+        let size = content.configure(prompt: prompt, image: image, accentColor: accentColor)
 
         window.setContentSize(size)
         window.invalidateShadow()
@@ -232,13 +258,21 @@ private final class StatusHUD {
     }
 }
 
-func showOSDRaw(_ prompt: String, _ img: NSString? = nil, duration: UInt32 = 1000, symbol: String? = nil) {
+func showOSDRaw(
+    _ prompt: String,
+    _ img: NSString? = nil,
+    duration: UInt32 = 1000,
+    symbol: String? = nil,
+    accentColor: NSColor? = nil
+) {
     let prompt = localizedMessage(prompt)
 
     if Thread.isMainThread {
-        StatusHUD.shared.show(prompt, imagePath: img, duration: duration, symbol: symbol)
+        StatusHUD.shared.show(prompt, imagePath: img, duration: duration, symbol: symbol, accentColor: accentColor)
     } else {
-        DispatchQueue.main.async { StatusHUD.shared.show(prompt, imagePath: img, duration: duration, symbol: symbol) }
+        DispatchQueue.main.async {
+            StatusHUD.shared.show(prompt, imagePath: img, duration: duration, symbol: symbol, accentColor: accentColor)
+        }
     }
 }
 

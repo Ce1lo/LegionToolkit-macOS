@@ -47,37 +47,34 @@ struct CoolingControlsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if manager.hasFanFullSpeed {
-                ControlSection(loc(.fanFullSpeed)) {
-                    ControlFeatureRow(manager, .fanFullSpeed, "FanFullSpeed", "wind", manager.isFanFullSpeedOn, true) {
-                        manager.toggleFanFullSpeed()
+            if manager.providerClass == "IdeaVPC" {
+                LegionThermalAndFanCard(manager: manager)
+            } else {
+                if manager.hasFanFullSpeed {
+                    ControlSection(loc(.fanFullSpeed)) {
+                        ControlFeatureRow(manager, .fanFullSpeed, "FanFullSpeed", "wind", manager.isFanFullSpeedOn, true) {
+                            manager.toggleFanFullSpeed()
+                        }
                     }
                 }
-            }
 
-            if hasFanControls {
-                ManualFanControls(manager: manager)
-            } else if manager.providerClass != "ThinkVPC" && manager.fanHelper == nil && !manager.hasFanFullSpeed {
-                unavailableCoolingCard(
-                    loc(.coolingSectionManualFan),
-                    icon: "wind",
-                    detail: loc(.coolingManualFanCardDesc),
-                    tint: AppTheme.cpu
-                )
+                if hasFanControls {
+                    ManualFanControls(manager: manager)
+                } else if manager.providerClass != "ThinkVPC" && manager.fanHelper == nil && !manager.hasFanFullSpeed {
+                    unavailableCoolingCard(
+                        loc(.coolingSectionManualFan),
+                        icon: "wind",
+                        detail: loc(.coolingManualFanCardDesc),
+                        tint: AppTheme.cpu
+                    )
+                }
             }
 
             if manager.providerClass == "ThinkVPC" || manager.thinkFanCurveSupported || manager.fanHelper != nil {
                 ThinkPadFanPanel(manager: manager)
             }
 
-            if manager.providerClass == "IdeaVPC", !manager.thinkFanCurveSupported, !hasFanControls {
-                unavailableCoolingCard(
-                    "Custom Fan Curve",
-                    icon: "chart.xyaxis.line",
-                    detail: manager.featureStatus["CustomFanCurve"]?.reason ?? "No verified manual fan interface",
-                    tint: AppTheme.cpu
-                )
-            }
+            AMDZenPMCustomCard(manager: manager)
 
             if hasCPUPowerControls {
                 CPUPowerControls(manager: manager)
@@ -90,9 +87,8 @@ struct CoolingControlsPage: View {
                 )
             }
 
-            AMDZenPMCustomCard(manager: manager)
-
-            let showFanUnavailable = !hasFanControls && manager.providerClass != "ThinkVPC" && manager.fanHelper == nil
+            let showFanUnavailable = !hasFanControls && manager.providerClass != "ThinkVPC" &&
+                manager.providerClass != "IdeaVPC" && manager.fanHelper == nil
             let showPowerUnavailable = !hasCPUPowerControls && manager.providerClass != "ThinkVPC"
 
             if showFanUnavailable || showPowerUnavailable {
@@ -1065,6 +1061,15 @@ private struct PowerLimitRow: View {
                     }
                 }
                 .disabled(busy || !valid || Int(text) == current)
+                if let def = range["Default"] {
+                    Button(localizedMessage("Mặc định")) {
+                        text = String(def)
+                        sliderValue = Double(def)
+                        apply(def)
+                    }
+                    .controlSize(.small)
+                    .disabled(busy || current == def)
+                }
             }
 
             if maxVal > minVal {
@@ -1238,9 +1243,6 @@ private struct CPUPowerControls: View {
                         range: manager.powerRanges[item.key]!,
                         busy: manager.applyingControl == item.key
                     ) {
-                        guard ControlRiskConfirmation.cpuPower() else {
-                            return
-                        }
                         manager.setPowerLimit(item.key, watts: $0)
                     }
                 }
@@ -1275,9 +1277,6 @@ private struct CPUPowerControls: View {
                             range: manager.powerRanges[item.key]!,
                             busy: manager.applyingControl == item.key
                         ) {
-                            guard ControlRiskConfirmation.cpuPower() else {
-                                return
-                            }
                             manager.setPowerLimit(item.key, watts: $0)
                         }
                     }

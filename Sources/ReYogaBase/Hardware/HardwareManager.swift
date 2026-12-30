@@ -381,6 +381,17 @@ public final class HardwareManager: ObservableObject {
     private var lastOnBattery: Bool?
     @Published public private(set) var batteryDetails: [BatteryDetail] = []
     @Published public private(set) var featureStatus: [String: HardwareFeatureStatus] = [:]
+    public static let fnQIncludesCustomKey = "legion.toolkit.fnQIncludesCustomMode"
+    @Published public var fnQIncludesCustomMode: Bool = {
+        let ud = UserDefaults.standard
+        return ud.object(forKey: "legion.toolkit.fnQIncludesCustomMode") == nil
+            ? true : ud.bool(forKey: "legion.toolkit.fnQIncludesCustomMode")
+    }() {
+        didSet {
+            UserDefaults.standard.set(fnQIncludesCustomMode, forKey: Self.fnQIncludesCustomKey)
+        }
+    }
+    private var lastProgrammaticProfileChange = Date.distantPast
     @Published public private(set) var cpuBoostWatts = 0
     @Published public private(set) var cpuSustainedWatts = 0
     @Published public private(set) var cpuPeakWatts = 0
@@ -1125,6 +1136,17 @@ extension HardwareManager {
 
         if readable && mode != powerProfile {
             let previous = powerProfile
+            if initialized && !isApplying && fnQIncludesCustomMode && supportsCustomThermalMode &&
+                previous == PowerProfileID.performance && mode == PowerProfileID.quiet &&
+                Date().timeIntervalSince(lastProgrammaticProfileChange) > 1.5 {
+                // Hook hardware Fn+Q: Performance (3) -> Quiet (1) redirects into Custom (0xFF)
+                // so Fn+Q cycles Quiet -> Balanced -> Performance -> Custom -> Quiet.
+                publish(\.powerProfile, PowerProfileID.custom)
+                DispatchQueue.main.async { [weak self] in
+                    self?.setPowerProfile(PowerProfileID.custom)
+                }
+                return
+            }
             publish(\.powerProfile, mode)
 
             if initialized && !isApplying {
@@ -1929,6 +1951,7 @@ extension HardwareManager {
             return
         }
 
+        lastProgrammaticProfileChange = Date()
         apply("SmartFanMode", mode, title: "Power Profile")
     }
 
