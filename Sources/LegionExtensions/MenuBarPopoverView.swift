@@ -2,8 +2,8 @@
 import AppKit
 import SwiftUI
 
-/// Rich v1-inspired MenuBar Popover built on top of ReYogaSMC's HardwareManager
-/// and Legion Toolkit extensions (AMDZenPM, Display, ScrollFlip, Caffeinate).
+/// Native Apple Liquid Glass MenuBar Popover for macOS Tahoe (26+)
+/// with automatic translucent material fallback for macOS 14–15.
 struct LegionMenuBarPopoverView: View {
     @ObservedObject var manager: HardwareManager
     @ObservedObject private var zen = AMDZenPMManager.shared
@@ -21,7 +21,31 @@ struct LegionMenuBarPopoverView: View {
     private static let amber = Color(red: 0.96, green: 0.62, blue: 0.04)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 11) {
+        popoverBody
+            .padding(14)
+            .frame(width: 368)
+            .fixedSize(horizontal: false, vertical: true)
+            .onAppear {
+                manager.refreshAll()
+                display.refresh()
+                zen.refresh()
+                util.refreshLaunchAgentStatus()
+            }
+    }
+
+    @ViewBuilder
+    private var popoverBody: some View {
+        if #available(macOS 26.0, *) {
+            GlassEffectContainer(spacing: 8) {
+                contentStack
+            }
+        } else {
+            contentStack
+        }
+    }
+
+    private var contentStack: some View {
+        VStack(alignment: .leading, spacing: 12) {
             headerSection
             if manager.hasPowerProfiles {
                 powerModeSection
@@ -31,26 +55,19 @@ struct LegionMenuBarPopoverView: View {
             }
             displaySection
             quickTogglesGrid
-            Divider().padding(.vertical, 1)
+            Divider()
+                .opacity(0.35)
+                .padding(.vertical, 1)
             footerSection
-        }
-        .padding(14)
-        .frame(width: 364)
-        .fixedSize(horizontal: false, vertical: true)
-        .onAppear {
-            manager.refreshAll()
-            display.refresh()
-            zen.refresh()
-            util.refreshLaunchAgentStatus()
         }
     }
 
     // MARK: - Header & Telemetry Pills
 
     private var headerSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .center) {
-                HStack(spacing: 7) {
+                HStack(spacing: 9) {
                     Image(systemName: "bolt.shield.fill")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(
@@ -60,7 +77,10 @@ struct LegionMenuBarPopoverView: View {
                                 endPoint: .bottomTrailing
                             )
                         )
-                    VStack(alignment: .leading, spacing: 0) {
+                        .frame(width: 32, height: 32)
+                        .legionGlass(in: Circle(), tint: Self.cyan.opacity(0.18), interactive: false)
+
+                    VStack(alignment: .leading, spacing: 1) {
                         Text(manager.localizedModelName.isEmpty ? "Legion Toolkit" : manager.localizedModelName)
                             .font(.system(size: 13.5, weight: .bold))
                             .lineLimit(1)
@@ -78,9 +98,9 @@ struct LegionMenuBarPopoverView: View {
                 } label: {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 24, height: 24)
-                        .background(Circle().fill(Color.primary.opacity(0.06)))
+                        .foregroundStyle(.primary.opacity(0.85))
+                        .frame(width: 28, height: 28)
+                        .legionGlass(in: Circle(), interactive: true)
                 }
                 .buttonStyle(.plain)
                 .help("Làm mới thông số")
@@ -126,16 +146,17 @@ struct LegionMenuBarPopoverView: View {
                 .foregroundStyle(tint)
             Text(value)
                 .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .monospacedDigit()
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(Capsule().fill(tint.opacity(0.12)))
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
+        .legionGlass(in: Capsule(), tint: tint == .secondary ? nil : tint.opacity(0.16), interactive: false)
     }
 
     // MARK: - 2×2 Thermal Mode Grid
 
     private var powerModeSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Text("Chế độ hiệu năng")
                     .font(.system(size: 11.5, weight: .semibold))
@@ -148,8 +169,8 @@ struct LegionMenuBarPopoverView: View {
                 }
             }
 
-            let columns = [GridItem(.flexible(), spacing: 7), GridItem(.flexible(), spacing: 7)]
-            LazyVGrid(columns: columns, spacing: 7) {
+            let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+            LazyVGrid(columns: columns, spacing: 8) {
                 modeButton(mode: PowerProfileID.quiet, title: "Yên tĩnh", icon: "leaf.fill", color: Self.quietBlue)
                 modeButton(mode: PowerProfileID.balanced, title: "Cân bằng", icon: "speedometer", color: Self.balancedTeal)
                 modeButton(mode: PowerProfileID.performance, title: "Hiệu năng", icon: "flame.fill", color: Self.perfRed)
@@ -166,33 +187,33 @@ struct LegionMenuBarPopoverView: View {
         return Button {
             manager.setPowerProfile(mode)
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 7) {
                 Image(systemName: icon)
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(active ? .white : color)
                 Text(title)
                     .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(active ? .white : .primary)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .foregroundColor(active ? .white : .primary)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(active ? color : Color.primary.opacity(0.06))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(active ? color.opacity(0.8) : Color.primary.opacity(0.06), lineWidth: 1)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .legionGlass(
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous),
+                tint: active ? color.opacity(0.85) : nil,
+                interactive: true
             )
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.45)
     }
 
     // MARK: - Custom Sub-Profile (AMDZenPM)
 
     private var customSubProfileSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Text("Sub-Profile Custom Mode (0xFF)")
                     .font(.system(size: 11, weight: .semibold))
@@ -203,9 +224,10 @@ struct LegionMenuBarPopoverView: View {
                 Text("\(boostStr) · EPP \(zen.telemetry.epp)\(pkgStr)")
                     .font(.system(size: 10, design: .rounded))
                     .foregroundStyle(.secondary)
+                    .monospacedDigit()
             }
 
-            HStack(spacing: 7) {
+            HStack(spacing: 8) {
                 Menu {
                     ForEach(zen.subProfiles) { profile in
                         Button {
@@ -221,21 +243,21 @@ struct LegionMenuBarPopoverView: View {
                     HStack(spacing: 6) {
                         Image(systemName: zen.activeSubProfile.symbol)
                             .font(.system(size: 11))
+                            .foregroundStyle(Self.customPurple)
                         Text(zen.activeSubProfile.name)
                             .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(.primary)
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.down")
                             .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.secondary)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(Self.customPurple.opacity(0.14))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .stroke(Self.customPurple.opacity(0.35), lineWidth: 1)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 7)
+                    .legionGlass(
+                        in: Capsule(),
+                        tint: Self.customPurple.opacity(0.22),
+                        interactive: true
                     )
                 }
                 .menuStyle(.borderlessButton)
@@ -245,16 +267,20 @@ struct LegionMenuBarPopoverView: View {
                     let next = !(zen.telemetry.boostEnabled ?? true)
                     zen.apply(boost: next)
                 } label: {
+                    let boostOn = zen.telemetry.boostEnabled == true
                     HStack(spacing: 4) {
-                        Image(systemName: "bolt.fill").font(.system(size: 10.5))
-                        Text("Boost").font(.system(size: 11.5, weight: .semibold))
+                        Image(systemName: "bolt.fill")
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text("Boost")
+                            .font(.system(size: 11.5, weight: .semibold))
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .foregroundColor(zen.telemetry.boostEnabled == true ? .white : .primary)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(zen.telemetry.boostEnabled == true ? Self.perfRed : Color.primary.opacity(0.08))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .foregroundStyle(boostOn ? .white : .primary)
+                    .legionGlass(
+                        in: Capsule(),
+                        tint: boostOn ? Self.perfRed.opacity(0.88) : nil,
+                        interactive: true
                     )
                 }
                 .buttonStyle(.plain)
@@ -266,7 +292,7 @@ struct LegionMenuBarPopoverView: View {
     // MARK: - Display & HiDPI
 
     private var displaySection: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Text("Màn hình & HiDPI")
                     .font(.system(size: 11.5, weight: .semibold))
@@ -276,10 +302,11 @@ struct LegionMenuBarPopoverView: View {
                     Text("\(cur.badge) · \(cur.refreshRate)Hz")
                         .font(.system(size: 10, design: .rounded))
                         .foregroundStyle(.secondary)
+                        .monospacedDigit()
                 }
             }
 
-            HStack(spacing: 7) {
+            HStack(spacing: 8) {
                 Menu {
                     ForEach(display.presets) { preset in
                         Button {
@@ -298,21 +325,26 @@ struct LegionMenuBarPopoverView: View {
                     }
                 } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: "rectangle.on.rectangle").font(.system(size: 10.5))
+                        Image(systemName: "rectangle.on.rectangle")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
                         Text(display.currentMode?.badge ?? "Chọn độ phân giải")
                             .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(.primary)
                             .lineLimit(1)
                         Spacer(minLength: 0)
-                        Image(systemName: "chevron.down").font(.system(size: 9))
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.secondary)
                     }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.06)))
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 7)
+                    .legionGlass(in: Capsule(), interactive: true)
                 }
                 .menuStyle(.borderlessButton)
 
                 if !display.availableRefreshRates.isEmpty {
-                    HStack(spacing: 3) {
+                    HStack(spacing: 4) {
                         ForEach(display.availableRefreshRates.prefix(2), id: \.self) { hz in
                             let active = display.currentMode?.refreshRate == hz
                             Button {
@@ -320,12 +352,14 @@ struct LegionMenuBarPopoverView: View {
                             } label: {
                                 Text("\(hz)Hz")
                                     .font(.system(size: 11, weight: .semibold, design: .rounded))
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 6)
-                                    .foregroundColor(active ? .white : .primary)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                            .fill(active ? Color.accentColor : Color.primary.opacity(0.06))
+                                    .monospacedDigit()
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 7)
+                                    .foregroundStyle(active ? .white : .primary)
+                                    .legionGlass(
+                                        in: Capsule(),
+                                        tint: active ? Color.accentColor.opacity(0.90) : nil,
+                                        interactive: true
                                     )
                             }
                             .buttonStyle(.plain)
@@ -338,28 +372,33 @@ struct LegionMenuBarPopoverView: View {
                 Button {
                     manager.toggleOverDrive()
                 } label: {
-                    HStack(spacing: 8) {
+                    let active = manager.isOverDriveOn
+                    HStack(spacing: 9) {
                         Image(systemName: "display")
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(manager.isOverDriveOn ? Self.cyan : .secondary)
-                            .frame(width: 22, height: 22)
-                            .background(Circle().fill((manager.isOverDriveOn ? Self.cyan : Color.gray).opacity(0.16)))
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("Display Overdrive").font(.system(size: 11.5, weight: .semibold))
-                            Text(manager.isOverDriveOn ? "Giảm bóng mờ 165Hz (Bật)" : "Đã tắt")
-                                .font(.system(size: 9.5)).foregroundStyle(.secondary)
+                            .foregroundStyle(active ? .white : .secondary)
+                            .frame(width: 26, height: 26)
+                            .background(Circle().fill(active ? Self.cyan : Color.primary.opacity(0.10)))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Display Overdrive")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(.primary)
+                            Text(active ? "Giảm bóng mờ 165Hz (Bật)" : "Đã tắt")
+                                .font(.system(size: 9.5))
+                                .foregroundStyle(.secondary)
                         }
                         Spacer()
+                        Image(systemName: active ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 13))
+                            .foregroundStyle(active ? Self.cyan : .secondary.opacity(0.4))
                     }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 6)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(manager.isOverDriveOn ? Self.cyan.opacity(0.12) : Color.primary.opacity(0.05))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(manager.isOverDriveOn ? Self.cyan.opacity(0.4) : Color.clear, lineWidth: 1)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .legionGlass(
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous),
+                        tint: active ? Self.cyan.opacity(0.22) : nil,
+                        interactive: true
                     )
                 }
                 .buttonStyle(.plain)
@@ -370,8 +409,8 @@ struct LegionMenuBarPopoverView: View {
     // MARK: - 2×3 Quick Toggles Grid
 
     private var quickTogglesGrid: some View {
-        let columns = [GridItem(.flexible(), spacing: 7), GridItem(.flexible(), spacing: 7)]
-        return LazyVGrid(columns: columns, spacing: 7) {
+        let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+        return LazyVGrid(columns: columns, spacing: 8) {
             if manager.hasConservation {
                 toggleTile(
                     icon: "battery.100percent.bolt",
@@ -435,27 +474,31 @@ struct LegionMenuBarPopoverView: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            HStack(spacing: 7) {
+            HStack(spacing: 8) {
                 Image(systemName: icon)
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(active ? .white : .secondary)
-                    .frame(width: 24, height: 24)
-                    .background(Circle().fill(active ? tint : Color.primary.opacity(0.08)))
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
-                    Text(subtitle).font(.system(size: 9.5)).foregroundStyle(.secondary).lineLimit(1)
+                    .foregroundStyle(active ? .white : .secondary)
+                    .frame(width: 26, height: 26)
+                    .background(Circle().fill(active ? tint : Color.primary.opacity(0.10)))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text(subtitle)
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(active ? tint.opacity(0.14) : Color.primary.opacity(0.05))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(active ? tint.opacity(0.40) : Color.clear, lineWidth: 1)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 8)
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .legionGlass(
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous),
+                tint: active ? tint.opacity(0.24) : nil,
+                interactive: true
             )
         }
         .buttonStyle(.plain)
@@ -468,23 +511,71 @@ struct LegionMenuBarPopoverView: View {
             Button {
                 openDashboard()
             } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "macwindow").font(.system(size: 11))
-                    Text("Mở bảng điều khiển…").font(.system(size: 11.5, weight: .semibold))
+                HStack(spacing: 6) {
+                    Image(systemName: "macwindow")
+                        .font(.system(size: 11.5, weight: .semibold))
+                    Text("Mở bảng điều khiển…")
+                        .font(.system(size: 11.5, weight: .semibold))
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .foregroundColor(.white)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.accentColor))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .foregroundStyle(.white)
+                .legionGlass(
+                    in: Capsule(),
+                    tint: Color.accentColor.opacity(0.90),
+                    interactive: true
+                )
             }
             .buttonStyle(.plain)
 
             Spacer()
 
-            Button("Thoát") {
+            Button {
                 quitApp()
+            } label: {
+                Text("Thoát")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .foregroundStyle(.primary.opacity(0.9))
+                    .legionGlass(in: Capsule(), interactive: true)
             }
-            .controlSize(.small)
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+// MARK: - Native Liquid Glass helper (macOS 26+) with Material fallback (macOS 14–15)
+
+private extension View {
+    @ViewBuilder
+    func legionGlass<S: Shape>(
+        in shape: S,
+        tint: Color? = nil,
+        interactive: Bool = false
+    ) -> some View {
+        if #available(macOS 26.0, *) {
+            if let tint {
+                if interactive {
+                    self.glassEffect(.regular.tint(tint).interactive(), in: shape)
+                } else {
+                    self.glassEffect(.regular.tint(tint), in: shape)
+                }
+            } else {
+                if interactive {
+                    self.glassEffect(.regular.interactive(), in: shape)
+                } else {
+                    self.glassEffect(.regular, in: shape)
+                }
+            }
+        } else {
+            self.background(
+                shape.fill(.ultraThinMaterial)
+                    .overlay(tint.map { shape.fill($0) })
+            )
+            .overlay(
+                shape.stroke(Color.primary.opacity(tint != nil ? 0.25 : 0.08), lineWidth: 0.75)
+            )
         }
     }
 }
