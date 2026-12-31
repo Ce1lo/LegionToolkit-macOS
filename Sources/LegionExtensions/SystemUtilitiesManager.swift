@@ -33,7 +33,6 @@ final class SystemUtilitiesManager: ObservableObject {
 
     private init() {
         scrollFlipEnabled = UserDefaults.standard.bool(forKey: Self.scrollFlipDefaultsKey)
-        refreshLaunchAgentStatus()
     }
 
     var accessibilityGranted: Bool {
@@ -76,11 +75,16 @@ final class SystemUtilitiesManager: ObservableObject {
     }
 
     func refreshLaunchAgentStatus() {
-        let installed = FileManager.default.fileExists(atPath: scrollFlipPlistURL().path)
-        let running = queryLaunchAgentRunning(label: Self.mouseScrollFlipLabel)
-        DispatchQueue.main.async {
-            self.launchAgentInstalled = installed
-            self.launchAgentRunning = running
+        let plistPath = scrollFlipPlistURL().path
+        let label = Self.mouseScrollFlipLabel
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let self else { return }
+            let installed = FileManager.default.fileExists(atPath: plistPath)
+            let running = self.queryLaunchAgentRunning(label: label)
+            DispatchQueue.main.async {
+                self.launchAgentInstalled = installed
+                self.launchAgentRunning = running
+            }
         }
     }
 
@@ -120,16 +124,21 @@ final class SystemUtilitiesManager: ObservableObject {
 
     func start() {
         refreshLaunchAgentStatus()
-        // Sync initial state without double-inverting.
-        let agentRunning = queryLaunchAgentRunning(label: Self.mouseScrollFlipLabel)
-        if agentRunning {
-            stopScrollFlip()
-            DispatchQueue.main.async {
-                self.launchAgentRunning = true
-                self.scrollFlipEnabled = true
+        // Sync initial state off the main thread so Process.waitUntilExit() never spins RunLoop during swift_once.
+        let label = Self.mouseScrollFlipLabel
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let self else { return }
+            let agentRunning = self.queryLaunchAgentRunning(label: label)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                if agentRunning {
+                    self.stopScrollFlip()
+                    self.launchAgentRunning = true
+                    self.scrollFlipEnabled = true
+                } else if self.scrollFlipEnabled {
+                    self.setScrollFlipEnabled(true)
+                }
             }
-        } else if scrollFlipEnabled {
-            setScrollFlipEnabled(true)
         }
 
         DisplayManager.shared.applyBootLoDPIDelayIfNeeded()
