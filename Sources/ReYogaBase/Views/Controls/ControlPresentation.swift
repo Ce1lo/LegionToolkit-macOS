@@ -13,9 +13,10 @@ enum ControlsPage: Int {
     case diagnostics = 5
     case performance = 6
     case display = 7
+    case nvidia = 8
 
     /// Visible navigation order. Persisted enum values remain unchanged when the sidebar order changes.
-    static let sidebar: [ControlsPage] = [.overview, .performance, .cooling, .display, .battery, .lighting, .diagnostics]
+    static let sidebar: [ControlsPage] = [.overview, .performance, .cooling, .display, .nvidia, .battery, .lighting, .diagnostics]
 
     var destination: ControlsPage {
         self == .device ? .lighting : self
@@ -45,6 +46,8 @@ enum ControlsPage: Int {
             return .sidebarTabPerformance
         case .display:
             return .sidebarTabDisplay
+        case .nvidia:
+            return .sidebarTabNvidia
         }
     }
 
@@ -68,6 +71,8 @@ enum ControlsPage: Int {
             return "speedometer"
         case .display:
             return "display"
+        case .nvidia:
+            return "memorychip"
         }
     }
 
@@ -91,6 +96,8 @@ enum ControlsPage: Int {
             return .subtitlePerformance
         case .display:
             return .subtitleDisplay
+        case .nvidia:
+            return .subtitleNvidia
         }
     }
 }

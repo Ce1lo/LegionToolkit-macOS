@@ -1369,6 +1369,8 @@
 // Legion Toolkit v2.0 additions
 "SIDEBAR_TAB_DISPLAY" = "Display";
 "SUBTITLE_DISPLAY" = "HiDPI resolution, refresh rate and startup rules";
+"SIDEBAR_TAB_NVIDIA" = "NVIDIA";
+"SUBTITLE_NVIDIA" = "RTX 3060 telemetry, Boost, S0ix D3cold and Auto-Eco";
 "Open Legion Toolkit" = "Open Legion Toolkit";
 "Legion Toolkit" = "Legion Toolkit";
 "Built-in Display & HiDPI" = "Built-in Display & HiDPI";

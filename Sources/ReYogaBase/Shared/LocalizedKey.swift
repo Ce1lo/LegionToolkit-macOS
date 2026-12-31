@@ -211,6 +211,8 @@ public enum LocalizedKey: String {
     case powerSustained = "POWER_SUSTAINED"
     case sidebarTabDisplay = "SIDEBAR_TAB_DISPLAY"
     case subtitleDisplay = "SUBTITLE_DISPLAY"
+    case sidebarTabNvidia = "SIDEBAR_TAB_NVIDIA"
+    case subtitleNvidia = "SUBTITLE_NVIDIA"
 
     public var localized: String {
         NSLocalizedString(self.rawValue, comment: "")

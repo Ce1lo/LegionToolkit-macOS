@@ -151,6 +151,7 @@ final class SystemUtilitiesManager: ObservableObject {
                 self.lastOnBattery = onBattery
                 if changed {
                     DisplayManager.shared.applyBatterySaverIfNeeded(onBattery: onBattery)
+                    NvidiaManager.shared.applyAutoEcoIfNeeded(onBattery: onBattery)
                 }
             }
     }

@@ -290,6 +290,8 @@ public struct HardwareControlsView: View {
                             PerformancePage(manager: manager, monitor: systemMonitor)
                         case .display:
                             DisplayControlsPage(manager: manager)
+                        case .nvidia:
+                            NvidiaControlsPage(manager: manager)
                         }
                     }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
                 }.frame(maxHeight: .infinity).layoutPriority(1)
@@ -423,6 +425,8 @@ private extension ControlsPage {
             return Color(NSColor.systemTeal)
         case .display:
             return Color(NSColor.systemCyan)
+        case .nvidia:
+            return Color(red: 0.46, green: 0.72, blue: 0.0)
         case .battery:
             return Color(NSColor.systemGreen)
         case .lighting:

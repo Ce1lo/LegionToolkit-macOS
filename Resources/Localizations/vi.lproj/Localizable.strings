@@ -1382,6 +1382,26 @@
 // Legion Toolkit v2.0 additions
 "SIDEBAR_TAB_DISPLAY" = "Màn hình";
 "SUBTITLE_DISPLAY" = "Độ phân giải HiDPI, tần số quét và quy tắc khởi động";
+"SIDEBAR_TAB_NVIDIA" = "NVIDIA";
+"SUBTITLE_NVIDIA" = "Thông số RTX 3060, Boost, ngủ D3cold và tự động Eco";
+"NVIDIA GPU Status" = "Trạng thái GPU NVIDIA";
+"NVAccelerator not detected" = "Không tìm thấy NVAccelerator";
+"Power Draw" = "Công suất tiêu thụ";
+"Performance State" = "Trạng thái P-State";
+"Live Telemetry" = "Thông số trực tiếp";
+"Throttle:" = "Giới hạn:";
+"Performance & Sleep Controls" = "Hiệu năng & Chính sách ngủ";
+"Showing boot-args fallback. Reboot once after installing the updated NVRMOpen.kext to toggle live." = "Đang hiển thị từ boot-args. Khởi động lại 1 lần sau khi cập nhật NVRMOpen.kext để chỉnh trực tiếp.";
+"GPU Boost Mode" = "Chế độ GPU Boost";
+"S0ix dGPU Sleep Policy" = "Chính sách ngủ S0ix dGPU";
+"D3cold powers down the RTX 3060 during S0ix sleep (~21 W saved on Legion 5 82RD)." = "D3cold cắt nguồn RTX 3060 khi ngủ S0ix (tiết kiệm ~21 W trên Legion 5 82RD).";
+"Auto-Eco on Battery (60Hz HiDPI + GPU Eco)" = "Tự động Eco khi dùng pin (60Hz HiDPI + GPU Eco)";
+"Drops display refresh to 60Hz while keeping HiDPI sharp and disables GPU boost on unplug; restores both on AC." = "Rút sạc tự hạ xuống 60Hz (giữ nguyên HiDPI nét) và tắt boost GPU; cắm sạc tự khôi phục cả hai.";
+"Applied GPU Boost: %@" = "Đã chuyển GPU Boost: %@";
+"Applied S0ix dGPU Sleep: %@" = "Đã chuyển chính sách ngủ dGPU: %@";
+"Runtime sysctl unavailable. Restart once after updating NVRMOpen." = "Chưa có sysctl trực tiếp. Khởi động lại 1 lần sau khi cập nhật NVRMOpen.";
+"Auto-Eco active on battery (60Hz HiDPI + GPU Eco)." = "Đang bật Auto-Eco khi dùng pin (60Hz HiDPI + GPU Eco).";
+"AC power restored (GPU Boost: %@)." = "Đã cắm sạc (GPU Boost: %@).";
 "Open Legion Toolkit" = "Mở Legion Toolkit";
 "Legion Toolkit" = "Legion Toolkit";
 "Built-in Display & HiDPI" = "Màn hình tích hợp & HiDPI";
