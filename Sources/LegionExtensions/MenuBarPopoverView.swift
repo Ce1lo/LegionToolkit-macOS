@@ -302,6 +302,20 @@ struct LegionMenuBarPopoverView: View {
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
+                Button {
+                    ProjectModeManager.shared.showHUD()
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "display.2").font(.system(size: 9.5, weight: .semibold))
+                        Text("⌃⌥P").font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .foregroundStyle(Color.accentColor)
+                    .legionGlass(in: Capsule(), tint: Color.accentColor.opacity(0.16), interactive: true)
+                }
+                .buttonStyle(.plain)
+                .help("Mở bảng chọn màn hình kiểu Win+P (⌃⌥P)")
                 if let cur = display.currentMode {
                     Text("\(cur.badge) · \(cur.refreshRate)Hz")
                         .font(.system(size: 10, design: .rounded))

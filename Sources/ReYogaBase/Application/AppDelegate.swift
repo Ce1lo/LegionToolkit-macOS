@@ -173,6 +173,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         flagsMonitor = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged, handler: flagsCallBack)
         SystemUtilitiesManager.shared.start()
+        ProjectModeManager.shared.start()
     }
 
     /// Coarse bundle location for diagnostics. macOS relaunches after a privacy prompt only from

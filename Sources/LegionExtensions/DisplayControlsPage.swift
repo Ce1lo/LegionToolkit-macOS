@@ -4,9 +4,57 @@ import SwiftUI
 struct DisplayControlsPage: View {
     @ObservedObject var manager: HardwareManager
     @ObservedObject private var display = DisplayManager.shared
+    @ObservedObject private var project = ProjectModeManager.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            ControlSection(localizedMessage("Chiếu màn hình (Win+P · ⌃⌥P)"), help: "Nhấn Control+Option+P ở bất kỳ đâu để mở bảng chọn nhanh 4 chế độ như Windows Win+P. Chế độ 'Chỉ màn rời' ngắt hẳn màn lap (0 nits, khóa chuột, tiết kiệm GPU/VRAM).") {
+                VStack(alignment: .leading, spacing: 8) {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                        ForEach(ProjectDisplayMode.allCases) { mode in
+                            let active = project.currentMode == mode
+                            let enabled = project.isModeAvailable(mode)
+                            Button {
+                                _ = project.applyMode(mode)
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: mode.symbol)
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundColor(active ? .white : AppTheme.accent)
+                                        .frame(width: 22)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(mode.title)
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundColor(active ? .white : .primary)
+                                        Text(mode.subtitle)
+                                            .font(.system(size: 9.5))
+                                            .foregroundColor(active ? .white.opacity(0.85) : .secondary)
+                                            .lineLimit(1)
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 9)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(active ? AppTheme.accent : Color.primary.opacity(0.05))
+                                )
+                            }
+                            .buttonStyle(PlainButtonStyle())
+                            .disabled(!enabled)
+                            .opacity(enabled ? 1 : 0.4)
+                        }
+                    }
+                    HStack {
+                        if !project.lastStatus.isEmpty {
+                            Text(project.lastStatus).font(.system(size: 11)).foregroundColor(.secondary)
+                        }
+                        Spacer()
+                        Button(localizedMessage("Mở HUD (⌃⌥P)")) { project.showHUD() }.controlSize(.small)
+                    }
+                }
+            }
+
             ControlSection(localizedMessage("Built-in Display & HiDPI"), help: "Switches SkyLight display modes directly without changing software brightness.") {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
@@ -113,6 +161,9 @@ struct DisplayControlsPage: View {
                 }
             }
         }
-        .onAppear { display.refresh() }
+        .onAppear {
+            display.refresh()
+            project.refreshState()
+        }
     }
 }
