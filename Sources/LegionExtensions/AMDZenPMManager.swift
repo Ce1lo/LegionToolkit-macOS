@@ -75,11 +75,11 @@ final class AMDZenPMManager: ObservableObject {
     func startPolling() {
         guard timer == nil else { return }
         refresh()
-        timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 4.0, repeats: true) { [weak self] _ in
             guard let self else { return }
             self.pollTick &+= 1
             let onBattery = HardwareManager.shared.liveBattery?.externalPower.map { !$0 } ?? false
-            if onBattery && self.pollTick % 3 != 0 { return }
+            if onBattery && self.pollTick % 2 != 0 { return }
             self.refresh()
         }
     }
