@@ -72,12 +72,58 @@ final class ProjectModeManager: ObservableObject {
         refreshState()
     }
 
+    private static let savedLayoutKey = "legion.toolkit.projectMode.extendLayout"
+
+    private func displayHardwareKey(_ id: CGDirectDisplayID) -> String {
+        "\(CGDisplayVendorNumber(id))-\(CGDisplayModelNumber(id))-\(CGDisplaySerialNumber(id))"
+    }
+
+    private func saveExtendLayoutIfActive() {
+        let (builtinOpt, externals) = allOnlineDisplays()
+        guard let builtin = builtinOpt, !externals.isEmpty else { return }
+        guard CGDisplayIsActive(builtin) != 0,
+              externals.contains(where: { CGDisplayIsActive($0) != 0 }) else { return }
+        let mirrored = externals.contains { CGDisplayMirrorsDisplay($0) != kCGNullDirectDisplay } ||
+            CGDisplayMirrorsDisplay(builtin) != kCGNullDirectDisplay
+        guard !mirrored else { return }
+
+        var dict: [String: [Int]] = [:]
+        var all: [CGDirectDisplayID] = [builtin] + externals
+        for id in all where CGDisplayIsActive(id) != 0 {
+            let origin = CGDisplayBounds(id).origin
+            let isMain = (id == CGMainDisplayID()) ? 1 : 0
+            dict[displayHardwareKey(id)] = [Int(origin.x.rounded()), Int(origin.y.rounded()), isMain]
+        }
+        if dict.count >= 2 {
+            UserDefaults.standard.set(dict, forKey: Self.savedLayoutKey)
+        }
+    }
+
+    private func restoreExtendLayout(in config: CGDisplayConfigRef, displays: [CGDirectDisplayID]) {
+        guard let saved = UserDefaults.standard.dictionary(forKey: Self.savedLayoutKey) as? [String: [Int]],
+              !saved.isEmpty else { return }
+        // Apply main display at (0, 0) first so macOS preserves the primary screen & menu bar.
+        let ordered = displays.sorted { a, b in
+            let ma = saved[displayHardwareKey(a)]?.dropFirst(2).first ?? 0
+            let mb = saved[displayHardwareKey(b)]?.dropFirst(2).first ?? 0
+            return ma > mb
+        }
+        for id in ordered {
+            if let entry = saved[displayHardwareKey(id)], entry.count >= 2 {
+                let x = Int32(entry[0])
+                let y = Int32(entry[1])
+                _ = CGConfigureDisplayOrigin(config, id, x, y)
+            }
+        }
+    }
+
     func start() {
         guard !started else { return }
         started = true
         registerHotKey()
         registerReconfigCallback()
         refreshState()
+        saveExtendLayoutIfActive()
     }
 
     // MARK: - Display Enumeration & Hardware Power
@@ -159,6 +205,10 @@ final class ProjectModeManager: ObservableObject {
             return (false, msg)
         }
 
+        if currentMode == .extend && mode != .extend {
+            saveExtendLayoutIfActive()
+        }
+
         var cfg: CGDisplayConfigRef?
         guard CGBeginDisplayConfiguration(&cfg) == .success, let config = cfg else {
             let msg = "CGBeginDisplayConfiguration thất bại."
@@ -186,14 +236,18 @@ final class ProjectModeManager: ObservableObject {
                 }
             }
         case .extend:
+            var allIds: [CGDirectDisplayID] = []
             if let builtin = builtinOpt {
                 _ = fnEnabled(config, builtin, true)
                 _ = CGConfigureDisplayMirrorOfDisplay(config, builtin, kCGNullDirectDisplay)
+                allIds.append(builtin)
             }
             for ext in externals {
                 _ = fnEnabled(config, ext, true)
                 _ = CGConfigureDisplayMirrorOfDisplay(config, ext, kCGNullDirectDisplay)
+                allIds.append(ext)
             }
+            restoreExtendLayout(in: config, displays: allIds)
         case .secondOnly:
             for ext in externals {
                 _ = fnEnabled(config, ext, true)
@@ -236,7 +290,8 @@ final class ProjectModeManager: ObservableObject {
         reconfigRegistered = true
         let cb: CGDisplayReconfigurationCallBack = { _, flags, _ in
             if flags.contains(.removeFlag) || flags.contains(.addFlag) ||
-                flags.contains(.enabledFlag) || flags.contains(.disabledFlag) {
+                flags.contains(.enabledFlag) || flags.contains(.disabledFlag) ||
+                flags.contains(.movedFlag) || flags.contains(.setMainFlag) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                     let mgr = ProjectModeManager.shared
                     let (builtin, externals) = mgr.allOnlineDisplays()
@@ -244,6 +299,9 @@ final class ProjectModeManager: ObservableObject {
                         _ = mgr.applyMode(.pcOnly)
                     } else {
                         mgr.refreshState()
+                        if flags.contains(.movedFlag) || flags.contains(.setMainFlag) {
+                            mgr.saveExtendLayoutIfActive()
+                        }
                     }
                 }
             }
