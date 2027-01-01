@@ -10,6 +10,10 @@ struct NvidiaControlsPage: View {
     var body: some View {
         let t = nvidia.telemetry
         VStack(alignment: .leading, spacing: 12) {
+            if nvidia.activeBootGpuMode == "660m" {
+                RadeonControlsSection()
+            }
+
             ControlSection(localizedMessage("NVIDIA GPU Status"), help: "Reads live NVAccelerator and NVRMOpen properties directly from IOKit.") {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .top) {
@@ -171,6 +175,10 @@ struct NvidiaControlsPage: View {
                         Text(nvidia.lastStatus).font(.system(size: 11)).foregroundColor(.secondary)
                     }
                 }
+            }
+
+            if nvidia.activeBootGpuMode != "660m" {
+                RadeonControlsSection()
             }
 
             ControlSection(localizedMessage("Dual-GPU Boot Mode (Reboot)"), help: "Switches OpenCore config between RTX 3060 (Metal 4, max performance) and Radeon 660M (Metal 3, battery life + LegionDGPUOff D3cold).") {
