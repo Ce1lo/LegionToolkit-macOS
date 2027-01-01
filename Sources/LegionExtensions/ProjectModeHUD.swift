@@ -218,10 +218,14 @@ final class ProjectModeManager: ObservableObject {
 
         switch mode {
         case .pcOnly:
-            if let builtin = builtinOpt {
-                _ = fnEnabled(config, builtin, true)
-                _ = CGConfigureDisplayMirrorOfDisplay(config, builtin, kCGNullDirectDisplay)
+            guard let builtin = builtinOpt else {
+                CGCompleteDisplayConfiguration(config, .forSession)
+                let msg = "Không phát hiện màn laptop đang kết nối — giữ nguyên màn rời để tránh tắt đen."
+                DispatchQueue.main.async { self.lastStatus = msg }
+                return (false, msg)
             }
+            _ = fnEnabled(config, builtin, true)
+            _ = CGConfigureDisplayMirrorOfDisplay(config, builtin, kCGNullDirectDisplay)
             for ext in externals {
                 _ = CGConfigureDisplayMirrorOfDisplay(config, ext, kCGNullDirectDisplay)
                 _ = fnEnabled(config, ext, false)

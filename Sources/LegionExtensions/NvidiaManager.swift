@@ -108,7 +108,9 @@ final class NvidiaManager: ObservableObject {
     @Published private(set) var telemetry = NvidiaTelemetrySnapshot()
     @Published private(set) var boostMode: NvidiaBoostMode = .appsOnly
     @Published private(set) var d3Mode: NvidiaD3Mode = .off
-    @Published private(set) var sysctlAvailable: Bool = false
+    @Published private(set) var boostSysctlAvailable: Bool = false
+    @Published private(set) var d3SysctlAvailable: Bool = false
+    var sysctlAvailable: Bool { boostSysctlAvailable || d3SysctlAvailable }
     @Published private(set) var activeBootGpuMode: String = "rtx3060"
     @Published private(set) var dgpuOffStatus: String = ""
     @Published private(set) var lastStatus: String = ""
@@ -163,15 +165,21 @@ final class NvidiaManager: ObservableObject {
         activeBootGpuMode = (tokens.contains("-nvrmoff") && !tokens.contains("-rbgpuoff")) ? "660m" : "rtx3060"
         dgpuOffStatus = Self.readDGPUOffStatus()
 
-        if let b = readSysctlInt(Self.boostSysctl), let d = readSysctlInt(Self.d3Sysctl) {
-            sysctlAvailable = true
+        if let b = readSysctlInt(Self.boostSysctl) {
+            boostSysctlAvailable = true
             boostMode = NvidiaBoostMode(rawValue: max(0, min(2, b))) ?? .appsOnly
-            d3Mode = NvidiaD3Mode(rawValue: max(0, min(2, d))) ?? .off
-            return
+        } else {
+            boostSysctlAvailable = false
+            boostMode = parseBootBoostMode(from: bootArgs)
         }
-        sysctlAvailable = false
-        boostMode = parseBootBoostMode(from: bootArgs)
-        d3Mode = parseBootD3Mode(from: bootArgs)
+
+        if let d = readSysctlInt(Self.d3Sysctl) {
+            d3SysctlAvailable = true
+            d3Mode = NvidiaD3Mode(rawValue: max(0, min(2, d))) ?? .off
+        } else {
+            d3SysctlAvailable = false
+            d3Mode = parseBootD3Mode(from: bootArgs)
+        }
     }
 
     func switchBootGpuMode(_ mode: String) {
@@ -238,14 +246,14 @@ final class NvidiaManager: ObservableObject {
     func setBoostMode(_ mode: NvidiaBoostMode, announce: Bool = true) -> Bool {
         if writeSysctlInt(Self.boostSysctl, value: mode.rawValue) {
             boostMode = mode
-            sysctlAvailable = true
+            boostSysctlAvailable = true
             if announce {
                 lastStatus = localizedMessage("Applied GPU Boost: %@", mode.title)
             }
             return true
         }
         if announce {
-            lastStatus = localizedMessage("Runtime sysctl unavailable. Restart once after updating NVRMOpen.")
+            lastStatus = localizedMessage("debug.nvrm.boost_mode sysctl not exposed by this NVRMOpen build (using boot-args).")
         }
         return false
     }
@@ -254,11 +262,11 @@ final class NvidiaManager: ObservableObject {
     func setD3Mode(_ mode: NvidiaD3Mode) -> Bool {
         if writeSysctlInt(Self.d3Sysctl, value: mode.rawValue) {
             d3Mode = mode
-            sysctlAvailable = true
+            d3SysctlAvailable = true
             lastStatus = localizedMessage("Applied S0ix dGPU Sleep: %@", mode.title)
             return true
         }
-        lastStatus = localizedMessage("Runtime sysctl unavailable. Restart once after updating NVRMOpen.")
+        lastStatus = localizedMessage("debug.nvrm.d3_mode sysctl unavailable.")
         return false
     }
 

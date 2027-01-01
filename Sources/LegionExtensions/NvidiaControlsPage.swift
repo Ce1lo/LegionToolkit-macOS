@@ -119,13 +119,15 @@ struct NvidiaControlsPage: View {
 
             ControlSection(localizedMessage("Performance & Sleep Controls"), help: "Runtime NVRMOpen sysctls apply immediately with no reboot required.") {
                 VStack(alignment: .leading, spacing: 12) {
-                    if !nvidia.sysctlAvailable {
-                        Label(
-                            localizedMessage("Showing boot-args fallback. Reboot once after installing the updated NVRMOpen.kext to toggle live."),
-                            systemImage: "info.circle"
-                        )
-                        .font(.system(size: 11))
-                        .foregroundColor(.orange)
+                    if !nvidia.boostSysctlAvailable || !nvidia.d3SysctlAvailable {
+                        let msg: String = (!nvidia.boostSysctlAvailable && !nvidia.d3SysctlAvailable)
+                            ? "Showing boot-args fallback. Install an NVRMOpen.kext with debug.nvrm.* sysctls to toggle live."
+                            : (!nvidia.boostSysctlAvailable
+                                ? "S0ix Sleep Policy is live. GPU Boost Mode is controlled via boot-args on this NVRMOpen build."
+                                : "GPU Boost Mode is live. S0ix Sleep Policy is controlled via boot-args on this NVRMOpen build.")
+                        Label(localizedMessage(msg), systemImage: "info.circle")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
                     }
 
                     VStack(alignment: .leading, spacing: 4) {
@@ -140,7 +142,7 @@ struct NvidiaControlsPage: View {
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
-                        .disabled(!nvidia.sysctlAvailable)
+                        .disabled(!nvidia.boostSysctlAvailable)
                         Text(nvidia.boostMode.subtitle).font(.system(size: 11)).foregroundColor(.secondary)
                     }
 
@@ -156,7 +158,7 @@ struct NvidiaControlsPage: View {
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
-                        .disabled(!nvidia.sysctlAvailable)
+                        .disabled(!nvidia.d3SysctlAvailable)
                         Text(localizedMessage("D3cold powers down the RTX 3060 during S0ix sleep (~21 W saved on Legion 5 82RD)."))
                             .font(.system(size: 11)).foregroundColor(.secondary)
                     }
