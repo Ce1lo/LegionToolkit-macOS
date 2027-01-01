@@ -26,6 +26,9 @@ struct AMDZenPMCustomCard: View {
                             metricPill("Freq", String(format: "%.2f GHz", Double(freq) / 1000.0), "waveform")
                         }
                         metricPill("EPP", "\(zenpm.telemetry.epp)", "gauge.medium")
+                        if let lo = zenpm.telemetry.minPerf, let hi = zenpm.telemetry.maxPerf {
+                            metricPill("Limits", "\(lo)–\(hi)", "slider.horizontal.3")
+                        }
                         if let boost = zenpm.telemetry.boostEnabled {
                             metricPill("Boost", boost ? "ON" : "OFF", boost ? "flame.fill" : "leaf.fill")
                         }
@@ -50,7 +53,7 @@ struct AMDZenPMCustomCard: View {
                                         .font(.system(size: 11))
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(profile.name).font(.system(size: 11, weight: .semibold))
-                                        Text("\(profile.boostEnabled ? "Boost ON" : "Boost OFF") · EPP \(profile.epp)")
+                                        Text("\(profile.boostEnabled ? "Boost ON" : "Boost OFF") · EPP \(profile.epp) · \(profile.minPerf)–\(profile.maxPerf)")
                                             .font(.system(size: 9)).foregroundColor(.secondary)
                                     }
                                 }

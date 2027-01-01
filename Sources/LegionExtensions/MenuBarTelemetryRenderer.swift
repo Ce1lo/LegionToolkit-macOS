@@ -14,6 +14,7 @@ final class MenuBarTelemetryRenderer {
 
     private weak var statusItem: NSStatusItem?
     private var timer: Timer?
+    private var pollTick = 0
     private var cancellables = Set<AnyCancellable>()
     private let sampleQueue = DispatchQueue(label: "com.ce1lo.LegionToolkit.menubar-telemetry", qos: .utility)
 
@@ -48,7 +49,11 @@ final class MenuBarTelemetryRenderer {
 
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
-            self?.sampleAndRender()
+            guard let self else { return }
+            self.pollTick &+= 1
+            let onBattery = HardwareManager.shared.liveBattery?.externalPower.map { !$0 } ?? false
+            if onBattery && self.pollTick % 3 != 0 { return }
+            self.sampleAndRender()
         }
         sampleAndRender()
     }

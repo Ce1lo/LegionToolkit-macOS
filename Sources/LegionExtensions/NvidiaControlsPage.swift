@@ -172,6 +172,36 @@ struct NvidiaControlsPage: View {
                     }
                 }
             }
+
+            ControlSection(localizedMessage("Dual-GPU Boot Mode (Reboot)"), help: "Switches OpenCore config between RTX 3060 (Metal 4, max performance) and Radeon 660M (Metal 3, battery life + LegionDGPUOff D3cold).") {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text(localizedMessage("Active Mode:")).font(.system(size: 12, weight: .medium))
+                        Text(nvidia.activeBootGpuMode == "660m"
+                             ? localizedMessage("Radeon 660M (Battery)")
+                             : localizedMessage("RTX 3060 (Performance)"))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(nvidia.activeBootGpuMode == "660m" ? .blue : Self.nvGreen)
+                        Spacer()
+                    }
+                    if !nvidia.dgpuOffStatus.isEmpty {
+                        Text(nvidia.dgpuOffStatus)
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                    }
+                    HStack(spacing: 10) {
+                        Button(localizedMessage("Switch to RTX 3060 (Reboot)")) {
+                            nvidia.switchBootGpuMode("rtx3060")
+                        }
+                        .disabled(nvidia.activeBootGpuMode == "rtx3060")
+
+                        Button(localizedMessage("Switch to Radeon 660M (Reboot)")) {
+                            nvidia.switchBootGpuMode("660m")
+                        }
+                        .disabled(nvidia.activeBootGpuMode == "660m")
+                    }
+                }
+            }
         }
         .onAppear { nvidia.startPolling() }
         .onDisappear { nvidia.stopPolling() }

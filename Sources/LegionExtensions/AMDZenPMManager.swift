@@ -9,12 +9,14 @@ struct CustomSubProfile: Identifiable, Codable, Equatable {
     var name: String
     var boostEnabled: Bool
     var epp: Int
+    var minPerf: Int
+    var maxPerf: Int
     var symbol: String
 
     static let defaults: [CustomSubProfile] = [
-        CustomSubProfile(id: "mac-daily", name: "Mac Hàng Ngày", boostEnabled: false, epp: 192, symbol: "laptopcomputer"),
-        CustomSubProfile(id: "balanced-boost", name: "Cân Bằng Boost", boostEnabled: true, epp: 128, symbol: "speedometer"),
-        CustomSubProfile(id: "gaming-perf", name: "Hiệu Năng / Gaming", boostEnabled: true, epp: 32, symbol: "flame.fill")
+        CustomSubProfile(id: "mac-daily", name: "Mac Hàng Ngày", boostEnabled: false, epp: 192, minPerf: 40, maxPerf: 166, symbol: "laptopcomputer"),
+        CustomSubProfile(id: "balanced-boost", name: "Cân Bằng Boost", boostEnabled: true, epp: 128, minPerf: 40, maxPerf: 166, symbol: "speedometer"),
+        CustomSubProfile(id: "gaming-perf", name: "Hiệu Năng / Gaming", boostEnabled: true, epp: 0, minPerf: 120, maxPerf: 186, symbol: "flame.fill")
     ]
 }
 
@@ -23,6 +25,8 @@ struct ZenPMTelemetry: Equatable {
     var helperAvailable = false
     var boostEnabled: Bool?
     var epp: Int = 128
+    var minPerf: Int?
+    var maxPerf: Int?
     var governor: String = "auto"
     var avgFreqMHz: Int?
     var maxFreqMHz: Int?
@@ -45,12 +49,22 @@ final class AMDZenPMManager: ObservableObject {
     let subProfiles: [CustomSubProfile] = CustomSubProfile.defaults
 
     private var timer: Timer?
+    private var pollTick = 0
     private let queue = DispatchQueue(label: "com.ce1lo.LegionToolkit.zenpm", qos: .utility)
 
     private init() {
         let saved = UserDefaults.standard.string(forKey: Self.activeSubProfileKey)
         activeSubProfileID = saved ?? CustomSubProfile.defaults[0].id
         refresh()
+        // Re-apply saved Custom Mode sub-profile on startup so AMDZenPM doesn't stay at boot EPP=200.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+            guard let self,
+                  HardwareManager.shared.powerProfile == PowerProfileID.custom,
+                  self.telemetry.connected,
+                  self.telemetry.helperAvailable else { return }
+            let profile = self.activeSubProfile
+            self.apply(boost: profile.boostEnabled, epp: profile.epp, minPerf: profile.minPerf, maxPerf: profile.maxPerf, label: profile.name)
+        }
     }
 
     var connected: Bool { telemetry.connected }
@@ -62,7 +76,11 @@ final class AMDZenPMManager: ObservableObject {
         guard timer == nil else { return }
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
-            self?.refresh()
+            guard let self else { return }
+            self.pollTick &+= 1
+            let onBattery = HardwareManager.shared.liveBattery?.externalPower.map { !$0 } ?? false
+            if onBattery && self.pollTick % 3 != 0 { return }
+            self.refresh()
         }
     }
 
@@ -87,10 +105,10 @@ final class AMDZenPMManager: ObservableObject {
         }
         activeSubProfileID = profile.id
         UserDefaults.standard.set(profile.id, forKey: Self.activeSubProfileKey)
-        apply(boost: profile.boostEnabled, epp: profile.epp, label: profile.name)
+        apply(boost: profile.boostEnabled, epp: profile.epp, minPerf: profile.minPerf, maxPerf: profile.maxPerf, label: profile.name)
     }
 
-    func apply(boost: Bool? = nil, epp: Int? = nil, label: String? = nil) {
+    func apply(boost: Bool? = nil, epp: Int? = nil, minPerf: Int? = nil, maxPerf: Int? = nil, label: String? = nil) {
         guard HardwareManager.shared.powerProfile == PowerProfileID.custom else {
             statusMessage = "Chỉ chỉnh Boost / EPP khi ở Custom Mode (0xFF)."
             return
@@ -98,7 +116,7 @@ final class AMDZenPMManager: ObservableObject {
         guard !isApplying else { return }
         isApplying = true
         queue.async { [weak self] in
-            let (ok, message, snap) = Self.runZenPMCTL(boost: boost, epp: epp)
+            let (ok, message, snap) = Self.runZenPMCTL(boost: boost, epp: epp, minPerf: minPerf, maxPerf: maxPerf)
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.isApplying = false
@@ -135,6 +153,8 @@ final class AMDZenPMManager: ObservableObject {
             helperAvailable: helperOK,
             boostEnabled: boolVal(sensors, "Boost") ?? intVal(props, "BoostMode").map { $0 != 0 },
             epp: intVal(sensors, "EPP") ?? intVal(props, "EPP") ?? 128,
+            minPerf: intVal(sensors, "LimitFast"),
+            maxPerf: intVal(sensors, "LimitSlow"),
             governor: (sensors["Governor"] as? String) ?? (props["Governor"] as? String) ?? "auto",
             avgFreqMHz: intVal(sensors, "AvgFrequency_MHz"),
             maxFreqMHz: intVal(sensors, "MaxFrequency_MHz"),
@@ -144,7 +164,7 @@ final class AMDZenPMManager: ObservableObject {
         )
     }
 
-    private static func runZenPMCTL(boost: Bool?, epp: Int?) -> (Bool, String, ZenPMTelemetry) {
+    private static func runZenPMCTL(boost: Bool?, epp: Int?, minPerf: Int?, maxPerf: Int?) -> (Bool, String, ZenPMTelemetry) {
         let before = readSnapshot()
         guard before.connected else {
             return (false, "AMDZenPM.kext chưa được nạp.", before)
@@ -156,6 +176,11 @@ final class AMDZenPMManager: ObservableObject {
         var args: [String] = ["-n", helperPath, "apply"]
         if let boost { args.append(contentsOf: ["--boost", boost ? "1" : "0"]) }
         if let epp { args.append(contentsOf: ["--epp", "\(min(255, max(0, epp)))"]) }
+        if let minPerf, let maxPerf {
+            let lo = min(255, max(0, minPerf))
+            let hi = min(255, max(lo, maxPerf))
+            args.append(contentsOf: ["--min-perf", "\(lo)", "--max-perf", "\(hi)"])
+        }
         guard args.count > 3 else {
             return (false, "Không có tham số ZenPM nào để áp dụng.", before)
         }
@@ -183,6 +208,11 @@ final class AMDZenPMManager: ObservableObject {
         var parts: [String] = []
         if let boost { parts.append("Boost: \(boost ? "Bật" : "Tắt")") }
         if let epp { parts.append("EPP: \(min(255, max(0, epp)))") }
+        if let minPerf, let maxPerf {
+            let lo = min(255, max(0, minPerf))
+            let hi = min(255, max(lo, maxPerf))
+            parts.append("Perf: \(lo)–\(hi)")
+        }
         return (true, parts.joined(separator: ", "), readSnapshot())
     }
 

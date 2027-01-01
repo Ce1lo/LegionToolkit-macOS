@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
+import AppKit
 import Combine
 import Darwin
 import Foundation
@@ -108,6 +109,8 @@ final class NvidiaManager: ObservableObject {
     @Published private(set) var boostMode: NvidiaBoostMode = .appsOnly
     @Published private(set) var d3Mode: NvidiaD3Mode = .off
     @Published private(set) var sysctlAvailable: Bool = false
+    @Published private(set) var activeBootGpuMode: String = "rtx3060"
+    @Published private(set) var dgpuOffStatus: String = ""
     @Published private(set) var lastStatus: String = ""
     @Published var autoEcoOnBattery: Bool {
         didSet {
@@ -116,8 +119,10 @@ final class NvidiaManager: ObservableObject {
     }
 
     private var timer: Timer?
+    private var pollTick = 0
     private var savedAcBoostMode: NvidiaBoostMode?
     private var savedAcRefreshHz: Int?
+    private var savedAcSubProfileID: String?
 
     private init() {
         let ud = UserDefaults.standard
@@ -132,7 +137,11 @@ final class NvidiaManager: ObservableObject {
         refreshControls()
         refreshTelemetry()
         let t = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
-            self?.refreshTelemetry()
+            guard let self else { return }
+            self.pollTick &+= 1
+            let onBattery = HardwareManager.shared.liveBattery?.externalPower.map { !$0 } ?? false
+            if onBattery && self.pollTick % 3 != 0 { return }
+            self.refreshTelemetry()
         }
         RunLoop.main.add(t, forMode: .common)
         timer = t
@@ -149,6 +158,11 @@ final class NvidiaManager: ObservableObject {
     }
 
     func refreshControls() {
+        let bootArgs = readBootArgs()
+        let tokens = Set(bootArgs.split(separator: " ").map(String.init))
+        activeBootGpuMode = (tokens.contains("-nvrmoff") && !tokens.contains("-rbgpuoff")) ? "660m" : "rtx3060"
+        dgpuOffStatus = Self.readDGPUOffStatus()
+
         if let b = readSysctlInt(Self.boostSysctl), let d = readSysctlInt(Self.d3Sysctl) {
             sysctlAvailable = true
             boostMode = NvidiaBoostMode(rawValue: max(0, min(2, b))) ?? .appsOnly
@@ -156,9 +170,68 @@ final class NvidiaManager: ObservableObject {
             return
         }
         sysctlAvailable = false
-        let bootArgs = readBootArgs()
         boostMode = parseBootBoostMode(from: bootArgs)
         d3Mode = parseBootD3Mode(from: bootArgs)
+    }
+
+    func switchBootGpuMode(_ mode: String) {
+        let helper = FileManager.default.isExecutableFile(atPath: "/usr/local/bin/legion-gpu-mode")
+            ? "/usr/local/bin/legion-gpu-mode"
+            : "/Users/orywt/.gemini/antigravity/scratch/LegionToolkit/scripts/legion-gpu-mode.sh"
+        guard FileManager.default.fileExists(atPath: helper) else {
+            lastStatus = localizedMessage("GPU mode helper not found: %@", helper)
+            return
+        }
+        let targetName = mode == "660m" ? "Radeon 660M (Battery)" : "RTX 3060 (Performance)"
+        let alert = NSAlert()
+        alert.messageText = localizedMessage("Switch next boot to %@?", targetName)
+        alert.informativeText = localizedMessage("Updates macOS OpenCore boot-args, DeviceProperties, and S0ix d3 targets, then restarts your Mac.")
+        alert.addButton(withTitle: localizedMessage("Switch & Restart"))
+        alert.addButton(withTitle: localizedMessage("Cancel"))
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        let cmd = "\(helper) \(mode)"
+        let osa = "do shell script \"\(cmd)\" with administrator privileges"
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        proc.arguments = ["-e", osa]
+        let errPipe = Pipe()
+        proc.standardError = errPipe
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+            if proc.terminationStatus == 0 {
+                lastStatus = localizedMessage("Switched next boot to %@. Restarting…", targetName)
+                let reboot = Process()
+                reboot.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+                reboot.arguments = ["-e", "tell application \"System Events\" to restart"]
+                try? reboot.run()
+            } else {
+                let err = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+                lastStatus = localizedMessage("GPU switch cancelled or failed: %@", err.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+        } catch {
+            lastStatus = localizedMessage("Failed to run GPU switcher: %@", error.localizedDescription)
+        }
+    }
+
+    private static func readDGPUOffStatus() -> String {
+        guard let matching = IOServiceMatching("LegionDGPUOff") else { return "" }
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, matching)
+        guard service != 0 else { return "" }
+        defer { IOObjectRelease(service) }
+        var propsRef: Unmanaged<CFMutableDictionary>?
+        guard IORegistryEntryCreateCFProperties(service, &propsRef, kCFAllocatorDefault, 0) == KERN_SUCCESS,
+              let dict = propsRef?.takeRetainedValue() as? [String: Any] else {
+            return ""
+        }
+        let active = boolVal(dict["D3ColdActive"]) ?? false
+        let vidAfter = intVal(dict["PCI_VendorID_After"]) ?? 0
+        let gstaAfter = intVal(dict["GSTA_After"]) ?? -1
+        if active {
+            return String(format: "RTX 3060 D3cold ACTIVE (VID 0x%04X, GSTA %d)", vidAfter, gstaAfter)
+        }
+        return String(format: "RTX 3060 D3cold pending/off (VID 0x%04X, GSTA %d)", vidAfter, gstaAfter)
     }
 
     @discardableResult
@@ -211,9 +284,16 @@ final class NvidiaManager: ObservableObject {
                     persistTarget: false
                 )
             }
-            lastStatus = localizedMessage("Auto-Eco active on battery (60Hz HiDPI + GPU Eco).")
+            if AMDZenPMManager.shared.connected,
+               AMDZenPMManager.shared.telemetry.helperAvailable {
+                if savedAcSubProfileID == nil {
+                    savedAcSubProfileID = AMDZenPMManager.shared.activeSubProfileID
+                }
+                AMDZenPMManager.shared.apply(boost: false, epp: 220, minPerf: 40, maxPerf: 166, label: "Auto-Eco")
+            }
+            lastStatus = localizedMessage("Auto-Eco active on battery (60Hz HiDPI + GPU Eco + CPU Eco).")
         } else {
-            let restoreBoost = savedAcBoostMode ?? .appsOnly
+            let restoreBoost = savedAcBoostMode ?? .always
             savedAcBoostMode = nil
             _ = setBoostMode(restoreBoost, announce: false)
             if let hz = savedAcRefreshHz, let cur = DisplayManager.shared.currentMode,
@@ -227,6 +307,21 @@ final class NvidiaManager: ObservableObject {
                 )
             }
             savedAcRefreshHz = nil
+            if (savedAcSubProfileID != nil || HardwareManager.shared.powerProfile == PowerProfileID.custom),
+               AMDZenPMManager.shared.connected,
+               AMDZenPMManager.shared.telemetry.helperAvailable {
+                let targetID = savedAcSubProfileID ?? AMDZenPMManager.shared.activeSubProfileID
+                let profile = AMDZenPMManager.shared.subProfiles.first { $0.id == targetID }
+                    ?? AMDZenPMManager.shared.activeSubProfile
+                AMDZenPMManager.shared.apply(
+                    boost: profile.boostEnabled,
+                    epp: profile.epp,
+                    minPerf: profile.minPerf,
+                    maxPerf: profile.maxPerf,
+                    label: profile.name
+                )
+            }
+            savedAcSubProfileID = nil
             lastStatus = localizedMessage("AC power restored (GPU Boost: %@).", restoreBoost.title)
         }
     }
