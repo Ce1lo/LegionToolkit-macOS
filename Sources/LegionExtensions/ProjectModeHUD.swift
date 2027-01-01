@@ -49,9 +49,11 @@ final class ProjectModeManager: ObservableObject {
     private typealias CGSConfigureDisplayEnabledFn = @convention(c) (CGDisplayConfigRef, CGDirectDisplayID, Bool) -> CGError
     private var fnConfigureEnabled: CGSConfigureDisplayEnabledFn?
     private var hotKeyRef: EventHotKeyRef?
+    private var hudNavHotKeys: [EventHotKeyRef] = []
     private var eventHandlerRef: EventHandlerRef?
     private var hudPanel: NSPanel?
     private var keyMonitor: Any?
+    private var localKeyMonitor: Any?
     private var clickMonitor: Any?
     private var dismissTimer: Timer?
     private var started = false
@@ -266,7 +268,15 @@ final class ProjectModeManager: ObservableObject {
             )
             if hkID.signature == OSType(0x4C504D50) { // 'LPMP'
                 DispatchQueue.main.async {
-                    ProjectModeManager.shared.toggleOrCycleHUD()
+                    let mgr = ProjectModeManager.shared
+                    switch hkID.id {
+                    case 1: mgr.toggleOrCycleHUD()
+                    case 2: mgr.cycleSelection(delta: -1); mgr.resetDismissTimer()
+                    case 3: mgr.cycleSelection(delta: 1); mgr.resetDismissTimer()
+                    case 4: mgr.commitSelection()
+                    case 5: mgr.hideHUD()
+                    default: break
+                    }
                 }
             }
             return noErr
@@ -345,10 +355,40 @@ final class ProjectModeManager: ObservableObject {
         _ = applyMode(mode)
     }
 
+    private func registerHUDNavHotKeys() {
+        unregisterHUDNavHotKeys()
+        let bindings: [(UInt32, UInt32, UInt32)] = [
+            (UInt32(kVK_UpArrow), 0, 2),
+            (UInt32(kVK_DownArrow), 0, 3),
+            (UInt32(kVK_Tab), 0, 3),
+            (UInt32(kVK_Return), 0, 4),
+            (UInt32(kVK_ANSI_KeypadEnter), 0, 4),
+            (UInt32(kVK_Space), 0, 4),
+            (UInt32(kVK_Escape), 0, 5),
+        ]
+        for (keyCode, mods, id) in bindings {
+            var ref: EventHotKeyRef?
+            let hkID = EventHotKeyID(signature: OSType(0x4C504D50), id: id)
+            let status = RegisterEventHotKey(keyCode, mods, hkID, GetApplicationEventTarget(), 0, &ref)
+            if status == noErr, let ref {
+                hudNavHotKeys.append(ref)
+            }
+        }
+    }
+
+    private func unregisterHUDNavHotKeys() {
+        for ref in hudNavHotKeys {
+            UnregisterEventHotKey(ref)
+        }
+        hudNavHotKeys.removeAll()
+    }
+
     func hideHUD() {
         dismissTimer?.invalidate()
         dismissTimer = nil
+        unregisterHUDNavHotKeys()
         if let km = keyMonitor { NSEvent.removeMonitor(km); keyMonitor = nil }
+        if let lkm = localKeyMonitor { NSEvent.removeMonitor(lkm); localKeyMonitor = nil }
         if let cm = clickMonitor { NSEvent.removeMonitor(cm); clickMonitor = nil }
         guard let panel = hudPanel, panel.isVisible else { return }
         NSAnimationContext.runAnimationGroup({ ctx in
@@ -366,26 +406,40 @@ final class ProjectModeManager: ObservableObject {
         }
     }
 
+    private func handleNavKey(_ keyCode: Int) -> Bool {
+        switch keyCode {
+        case kVK_DownArrow, kVK_Tab:
+            cycleSelection(delta: 1)
+            resetDismissTimer()
+            return true
+        case kVK_UpArrow:
+            cycleSelection(delta: -1)
+            resetDismissTimer()
+            return true
+        case kVK_Return, kVK_ANSI_KeypadEnter, kVK_Space:
+            commitSelection()
+            return true
+        case kVK_Escape:
+            hideHUD()
+            return true
+        default:
+            return false
+        }
+    }
+
     private func installHUDMonitors() {
-        if let km = keyMonitor { NSEvent.removeMonitor(km) }
-        if let cm = clickMonitor { NSEvent.removeMonitor(cm) }
-        keyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, self.hudPanel?.isVisible == true else { return }
-            DispatchQueue.main.async {
-                switch Int(event.keyCode) {
-                case kVK_DownArrow, kVK_Tab:
-                    self.cycleSelection(delta: 1)
-                    self.resetDismissTimer()
-                case kVK_UpArrow:
-                    self.cycleSelection(delta: -1)
-                    self.resetDismissTimer()
-                case kVK_Return, kVK_ANSI_KeypadEnter, kVK_Space:
-                    self.commitSelection()
-                case kVK_Escape:
-                    self.hideHUD()
-                default:
-                    break
-                }
+        registerHUDNavHotKeys()
+        if let km = keyMonitor { NSEvent.removeMonitor(km); keyMonitor = nil }
+        if let lkm = localKeyMonitor { NSEvent.removeMonitor(lkm); localKeyMonitor = nil }
+        if let cm = clickMonitor { NSEvent.removeMonitor(cm); clickMonitor = nil }
+        if hudNavHotKeys.isEmpty {
+            localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, self.hudPanel?.isVisible == true else { return event }
+                return self.handleNavKey(Int(event.keyCode)) ? nil : event
+            }
+            keyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, self.hudPanel?.isVisible == true else { return }
+                DispatchQueue.main.async { _ = self.handleNavKey(Int(event.keyCode)) }
             }
         }
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
