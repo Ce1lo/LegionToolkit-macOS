@@ -14,6 +14,8 @@ Native macOS menu bar & dashboard utility for **Lenovo Legion** laptops running 
 
 <p align="center">
   <img src="docs/menubar-popover.png" alt="Legion Toolkit Menu Bar Popover" width="380" />
+  &nbsp;&nbsp;
+  <img src="docs/display-dashboard.png" alt="Legion Toolkit Display Dashboard" width="420" />
 </p>
 
 ---
