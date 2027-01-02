@@ -8,6 +8,7 @@
 ![Arch](https://img.shields.io/badge/Universal-x86__64%20%2B%20arm64-2563EB)
 ![SwiftUI](https://img.shields.io/badge/UI-Native%20SwiftUI-F05138?logo=swift&logoColor=white)
 ![License](https://img.shields.io/badge/License-GPL--2.0--only-10B981)
+![GitHub Stars](https://img.shields.io/github/stars/Ce1lo/LegionToolkit-macOS?style=flat&color=f59e0b)
 
 Native macOS menu bar & dashboard utility for **Lenovo Legion** laptops running macOS (Hackintosh). **v2.0+** is rebuilt directly on top of [`ReYogaSMC`](https://github.com/hoaug-tran/ReYogaSMC) (GPL-2.0-only, derived from `zhen-zen/YogaSMC`) and merges all custom **Legion Toolkit** extensions (v1 preserved on the [`v1-legacy`](https://github.com/Ce1lo/LegionToolkit-macOS/tree/v1-legacy) branch).
 
@@ -71,6 +72,12 @@ sudo install -o root -g wheel -m 755 zenpm-ctl /usr/local/bin/zenpm-ctl
 - [`Ce1lo/Lenovo-Legion-5-15ARH7H-Hackintosh`](https://github.com/Ce1lo/Lenovo-Legion-5-15ARH7H-Hackintosh) — Sanitized OpenCore EFI, ACPI sources & post-install daemons
 - [`Ce1lo/ReYogaSMC`](https://github.com/Ce1lo/ReYogaSMC) — Fork with `82RD` PCI matching (`17aa:3afe`), diagnostics & write support
 - [`Ce1lo/NVDriver`](https://github.com/Ce1lo/NVDriver) — macOS NVIDIA GSP-RM Metal 4 driver fork
+
+## Support
+
+> If **Legion Toolkit for macOS** makes your Legion Hackintosh daily-driver experience smoother, please consider giving a ⭐ to this repo and the companion EFI [`Lenovo-Legion-5-15ARH7H-Hackintosh`](https://github.com/Ce1lo/Lenovo-Legion-5-15ARH7H-Hackintosh) — it helps more Legion users discover both projects!
+
+---
 
 ## License
 
